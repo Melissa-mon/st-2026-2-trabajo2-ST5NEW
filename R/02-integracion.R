@@ -379,46 +379,26 @@ adf_propio <- function(y,
 # ------------------------------------------------------------
 
 .extraer_resultado_urdf <- function(objeto, tipo) {
-
+  
   teststat <- as.matrix(objeto@teststat)
   cval <- as.matrix(objeto@cval)
-
-  # En urca las filas de tau se denominan tau1, tau2 o tau3.
-  # Se elige tau, no los estadisticos phi auxiliares.
-  rn <- rownames(teststat)
-
-  if (!is.null(rn)) {
-    fila_tau <- grep("^tau", rn, ignore.case = TRUE)
-  } else {
-    fila_tau <- integer(0)
+  
+  nombre_tau <- switch(
+    tipo,
+    none = "tau1",
+    drift = "tau2",
+    trend = "tau3"
+  )
+  
+  estadistico <- as.numeric(teststat[1, nombre_tau])
+  
+  if (!nombre_tau %in% rownames(cval)) {
+    stop("No se encontró el estadístico tau en los valores críticos.")
   }
-
-  if (length(fila_tau) >= 1L) {
-    estadistico <- as.numeric(teststat[fila_tau[1L], 1L])
-  } else {
-    # Compatibilidad con versiones donde solo se expone tau en primera fila.
-    estadistico <- as.numeric(teststat[1L, 1L])
-  }
-
-  # La matriz cval de ur.df tiene una columna por estadistico.
-  # Se toma la columna correspondiente al estadistico tau.
-  cn <- colnames(cval)
-
-  if (!is.null(cn) && length(fila_tau) >= 1L &&
-      !is.null(rn)) {
-    nombre_tau <- rn[fila_tau[1L]]
-    columna_tau <- match(nombre_tau, cn)
-  } else {
-    columna_tau <- NA_integer_
-  }
-
-  if (is.na(columna_tau) || columna_tau < 1L) {
-    columna_tau <- 1L
-  }
-
-  criticos <- cval[, columna_tau]
-  names(criticos) <- rownames(cval)
-
+  
+  criticos <- as.numeric(cval[nombre_tau, ])
+  names(criticos) <- colnames(cval)
+  
   list(
     estadistico = estadistico,
     criticos = criticos,
@@ -426,7 +406,6 @@ adf_propio <- function(y,
     cval = cval
   )
 }
-
 
 # ------------------------------------------------------------
 # 8. VERIFICACION CONTRA URCA::UR.DF
