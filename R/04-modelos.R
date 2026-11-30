@@ -363,3 +363,103 @@ criterios <- function(modelo) {
 # ============================================================
 # FIN DEL ARCHIVO 04-modelos.R
 # ============================================================
+
+# ============================================================
+# 9. FUNCIONES DE A6: AJUSTE ARMA SOBRE UNA SERIE ESTACIONARIA
+# ============================================================
+
+# La serie recibida ya es W_t: serie diferenciada o residuo de
+# tendencia construido en A4. Por eso el orden de integración aquí es 0.
+ajustar_arma_estacionaria <- function(w, orden, constante = FALSE,
+                                     metodo = c("CSS-ML", "CSS", "ML"),
+                                     n.cond = NULL) {
+  if (!is.numeric(w) || is.matrix(w) || anyNA(w) || any(!is.finite(w))) {
+    stop("w debe ser un vector numérico finito.")
+  }
+  if (length(w) < 10L || stats::var(w) <= 0) {
+    stop("w debe tener al menos diez observaciones y varianza positiva.")
+  }
+  if (!is.numeric(orden) || length(orden) != 2L || anyNA(orden) ||
+      any(!is.finite(orden)) || any(orden < 0) ||
+      any(orden != as.integer(orden))) {
+    stop("orden debe ser c(p,q), con enteros no negativos.")
+  }
+  if (!is.logical(constante) || length(constante) != 1L || is.na(constante)) {
+    stop("constante debe ser TRUE o FALSE.")
+  }
+  metodo <- match.arg(metodo)
+  args <- list(
+    x = as.numeric(w),
+    order = c(as.integer(orden[1]), 0L, as.integer(orden[2])),
+    include.mean = constante,
+    method = metodo
+  )
+  if (!is.null(n.cond)) args$n.cond <- as.integer(n.cond)
+  do.call(stats::arima, args)
+}
+
+# Estimación CSS sobre una muestra común: se descartan exactamente los
+# primeros n.cond residuos y se calcula sigma^2 = sum(a_t^2)/N.
+criterios_css_muestra_comun <- function(w, orden, constante = FALSE,
+                                       n.cond = 0L, parametros_extra = 0L) {
+  ajuste <- ajustar_arma_estacionaria(
+    w, orden, constante, metodo = "CSS", n.cond = n.cond
+  )
+  residuos <- as.numeric(stats::residuals(ajuste))
+  if (length(residuos) != length(w)) {
+    stop("La longitud de los residuos CSS no coincide con la muestra.")
+  }
+  indices <- seq.int(n.cond + 1L, length(residuos))
+  e <- residuos[indices]
+  if (any(!is.finite(e))) e <- e[is.finite(e)]
+  N <- length(e)
+  N_esperado <- length(w) - n.cond
+  if (N <= 0L) stop("No hay residuos CSS finitos en la muestra común.")
+  if (N != N_esperado) {
+    stop("Los candidatos no dejan el mismo N de residuos; no se comparan AIC/SBC.")
+  }
+  s2 <- mean(e^2)
+  if (!is.finite(s2) || s2 <= 0) stop("La varianza CSS no es positiva y finita.")
+  if (length(parametros_extra) != 1L || !is.numeric(parametros_extra) ||
+      is.na(parametros_extra) || parametros_extra < 0 ||
+      parametros_extra != as.integer(parametros_extra)) {
+    stop("parametros_extra debe ser un entero no negativo.")
+  }
+  M <- sum(as.integer(orden)) + as.integer(constante) + as.integer(parametros_extra)
+  data.frame(
+    p = as.integer(orden[1]), q = as.integer(orden[2]),
+    constante = constante, M = M, N = N, sigma2 = s2,
+    AIC = N * log(s2) + 2 * M,
+    SBC = N * log(s2) + M * log(N),
+    error = NA_character_,
+    row.names = NULL
+  )
+}
+
+# Tabla de estimaciones y errores estándar de un ajuste arima().
+tabla_coeficientes_arima <- function(modelo) {
+  co <- stats::coef(modelo)
+  if (!length(co)) return(data.frame())
+  vc <- modelo$var.coef
+  ee <- rep(NA_real_, length(co))
+  names(ee) <- names(co)
+  if (!is.null(vc)) {
+    vc <- as.matrix(vc)
+    if (is.null(rownames(vc))) rownames(vc) <- names(co)
+    if (is.null(colnames(vc))) colnames(vc) <- names(co)
+    dvc <- diag(vc)
+    names(dvc) <- rownames(vc)
+    comunes <- intersect(names(co), names(dvc))
+    ee[comunes] <- sqrt(pmax(dvc[comunes], 0))
+  }
+  data.frame(
+    parametro = names(co), estimacion = as.numeric(co),
+    error_estandar = as.numeric(ee),
+    t = as.numeric(co) / as.numeric(ee),
+    p_valor = 2 * stats::pnorm(-abs(as.numeric(co) / as.numeric(ee))),
+    significativo_5 = abs(as.numeric(co) / as.numeric(ee)) > 1.96,
+    LI_95 = as.numeric(co) - 1.96 * as.numeric(ee),
+    LS_95 = as.numeric(co) + 1.96 * as.numeric(ee),
+    row.names = NULL
+  )
+}
