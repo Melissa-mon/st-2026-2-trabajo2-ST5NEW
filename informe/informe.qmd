@@ -13,6 +13,73 @@ format:
     embed-resources: true
 ---
 
+```{r setup-proyecto, include=FALSE}
+# Encontrar la raíz del repositorio sin depender de si Quarto se ejecuta
+# desde la carpeta principal o desde informe/.
+buscar_raiz_proyecto <- function(inicial = getwd()) {
+  candidato <- normalizePath(
+    inicial,
+    winslash = "/",
+    mustWork = TRUE
+  )
+
+  for (i in 0:10) {
+    estructura_ok <-
+      file.exists(file.path(candidato, "R", "00-lectura.R")) &&
+      file.exists(file.path(candidato, "R", "01-transformacion.R")) &&
+      all(file.exists(file.path(
+        candidato,
+        "datos",
+        paste0("ST5NEW-serie-", 1:3, ".csv")
+      )))
+
+    if (estructura_ok) {
+      return(normalizePath(candidato, winslash = "/", mustWork = TRUE))
+    }
+
+    padre <- dirname(candidato)
+    if (identical(padre, candidato)) {
+      break
+    }
+    candidato <- padre
+  }
+
+  stop(
+    "No se encontró la raíz del proyecto. Ejecuta el renderizado desde " ,
+    "el repositorio o desde su carpeta informe/."
+  )
+}
+
+raiz_proyecto <- buscar_raiz_proyecto(getwd())
+
+# Fijar la raíz del repositorio como directorio de ejecución de los chunks.
+knitr::opts_knit$set(root.dir = raiz_proyecto)
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+
+# Resolver las figuras como rutas absolutas desde la raíz del repositorio.
+# En include_graphics() se usa rel_path = FALSE para impedir que knitr las
+# convierta automáticamente en rutas relativas a informe/informe.qmd.
+ruta_figura <- function(nombre) {
+  ruta <- file.path(raiz_proyecto, "figs", nombre)
+
+  if (!file.exists(ruta)) {
+    stop(
+      "No se encontró la figura: ", ruta,
+      "\nRaíz detectada: ", raiz_proyecto,
+      "\nDirectorio de trabajo del chunk: ", getwd(),
+      "\nVerifica que la figura exista en la carpeta figs/ de la raíz del repositorio."
+    )
+  }
+
+  normalizePath(ruta, winslash = "/", mustWork = TRUE)
+}
+```
+
+
 # Introducción
 
 El presente trabajo desarrolla el análisis de tres series de tiempo univariadas simuladas, asignadas al equipo ST5NEW, en el marco de la asignatura Series de Tiempo de la Universidad Nacional de Colombia, sede Medellín.
@@ -30,30 +97,7 @@ Para cada serie se verifica su nombre, unidad de medida, frecuencia, periodo de 
 Las estadísticas se calculan directamente a partir de los archivos CSV originales mediante funciones desarrolladas en R.
 
 ```{r}
-# Identificar la raiz del proyecto
-
-candidatos <- c(".", "..")
-
-rutas_validas <- candidatos[
-  vapply(
-    candidatos,
-    function(x) file.exists(
-      file.path(x, "R", "00-lectura.R")
-    ),
-    logical(1)
-  )
-]
-
-if (length(rutas_validas) == 0) {
-  stop("No se encuentra la carpeta principal del proyecto.")
-}
-
-raiz_proyecto <- normalizePath(
-  rutas_validas[1],
-  winslash = "/"
-)
-
-# Cargar funciones propias
+# Cargar funciones propias desde la raíz del repositorio.
 
 source(file.path(raiz_proyecto, "R", "00-lectura.R"))
 source(file.path(raiz_proyecto, "R", "01-transformacion.R"))
@@ -151,60 +195,8 @@ Se utiliza la desviación estándar de las primeras diferencias y no la desviaci
 El siguiente código identifica la raíz del proyecto y carga las funciones de lectura y transformación desarrolladas por el equipo.
 
 ```{r configuracion-proyecto, include=FALSE}
-knitr::opts_chunk$set(
-  echo = TRUE,
-  warning = FALSE,
-  message = FALSE
-)
-
-# Buscar la raíz del proyecto.
-buscar_raiz <- function(inicial) {
-
-  candidato <- normalizePath(
-    inicial,
-    winslash = "/",
-    mustWork = TRUE
-  )
-
-  for (i in 0:5) {
-
-    scripts_ok <-
-      file.exists(file.path(candidato, "R", "00-lectura.R")) ||
-      file.exists(file.path(candidato, "00-lectura.R"))
-
-    datos_ok <- all(vapply(
-      paste0("ST5NEW-serie-", 1:3, ".csv"),
-      function(nombre) {
-        file.exists(file.path(candidato, "datos", nombre)) ||
-          file.exists(file.path(candidato, nombre))
-      },
-      logical(1)
-    ))
-
-    if (scripts_ok && datos_ok) {
-      return(candidato)
-    }
-
-    padre <- dirname(candidato)
-
-    if (identical(padre, candidato)) {
-      break
-    }
-
-    candidato <- padre
-  }
-
-  stop(
-    "No se encontró la raíz del proyecto. ",
-    "Verifica la ubicación de los scripts R y de los archivos CSV."
-  )
-}
-
-raiz_proyecto <- buscar_raiz(getwd())
-
-# Establecer la raíz como directorio de trabajo
-# para los siguientes bloques.
-knitr::opts_knit$set(root.dir = raiz_proyecto)
+# La raíz del proyecto y las opciones globales de knitr se configuran
+# en el chunk setup-proyecto, al inicio del documento.
 ```
 
 ```{r lectura-series, include=FALSE}
@@ -348,7 +340,8 @@ for (i in seq_along(series)) {
 
 ```{r figura-temporal-serie-1, echo=FALSE, fig.cap="Evolución temporal de la anomalía semanal de temperatura (n = 208)."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "serie_temporal_1.png")
+  ruta_figura("serie_temporal_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -356,7 +349,8 @@ knitr::include_graphics(
 
 ```{r figura-temporal-serie-2, echo=FALSE, fig.cap="Evolución temporal del nivel medio anual de la laguna (n = 88)."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "serie_temporal_2.png")
+  ruta_figura("serie_temporal_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -364,7 +358,8 @@ knitr::include_graphics(
 
 ```{r figura-temporal-serie-3, echo=FALSE, fig.cap="Evolución temporal de los reclamos mensuales por facturación (n = 144)."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "serie_temporal_3.png")
+  ruta_figura("serie_temporal_3.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -607,7 +602,8 @@ resumen_escala <- data.frame(
 
 ```{r figura-escala-serie-1, echo=FALSE, fig.cap="Desviación estándar de las primeras diferencias frente al nivel medio por bloques: serie 1."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "escala_varianza_1.png")
+  ruta_figura("escala_varianza_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -615,7 +611,8 @@ knitr::include_graphics(
 
 ```{r figura-escala-serie-2, echo=FALSE, fig.cap="Desviación estándar de las primeras diferencias frente al nivel medio por bloques: serie 2."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "escala_varianza_2.png")
+  ruta_figura("escala_varianza_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -623,7 +620,8 @@ knitr::include_graphics(
 
 ```{r figura-escala-serie-3, echo=FALSE, fig.cap="Desviación estándar de las primeras diferencias frente al nivel medio por bloques: serie 3."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "escala_varianza_3.png")
+  ruta_figura("escala_varianza_3.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -724,7 +722,8 @@ knitr::kable(
 
 ```{r figura-perfil-serie-2, echo=FALSE, fig.cap="Perfil de log-verosimilitud de Box-Cox para el nivel medio anual de la laguna."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "perfil_lambda_serie_2.png")
+  ruta_figura("perfil_lambda_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -771,7 +770,8 @@ knitr::kable(
 
 ```{r figura-perfil-serie-3, echo=FALSE, fig.cap="Perfil de log-verosimilitud de Box-Cox para los reclamos mensuales por facturación."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "perfil_lambda_serie_3.png")
+  ruta_figura("perfil_lambda_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -1235,7 +1235,8 @@ for (i in seq_along(series_transformadas)) {
 
 ```{r acf-integracion-serie-1, echo=FALSE, fig.cap="ACF de la serie transformada, primera diferencia y segunda diferencia de la serie 1."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_integracion_serie_1.png")
+  ruta_figura("acf_integracion_serie_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -1243,7 +1244,8 @@ knitr::include_graphics(
 
 ```{r acf-integracion-serie-2, echo=FALSE, fig.cap="ACF de la serie transformada, primera diferencia y segunda diferencia de la serie 2."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_integracion_serie_2.png")
+  ruta_figura("acf_integracion_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -1251,7 +1253,8 @@ knitr::include_graphics(
 
 ```{r acf-integracion-serie-3, echo=FALSE, fig.cap="ACF de la serie transformada, primera diferencia y segunda diferencia de la serie 3."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_integracion_serie_3.png")
+  ruta_figura("acf_integracion_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -1423,29 +1426,24 @@ ejecutar_prueba_adf <- function(
     rezagos = seleccion$rezagos
   )
 
-  # Identificar la fila correspondiente de valores críticos.
-  fila_critica <- switch(
-    tipo,
-    none = "tau1",
-    drift = "tau2",
-    trend = "tau3"
-  )
-
+  # verificar_adf_urca() devuelve los valores críticos como un vector
+  # nombrado (1pct, 5pct, 10pct), no como una matriz con filas tau1/tau2/tau3.
+  # La especificación ya se utilizó al construir el objeto ur.df; por tanto,
+  # aquí basta extraer el cuantil del 5 % de ese vector.
   valores_criticos <- verificacion$valores_criticos
 
   if (
-    !fila_critica %in% rownames(valores_criticos) ||
-    !"5pct" %in% colnames(valores_criticos)
+    is.null(names(valores_criticos)) ||
+    !"5pct" %in% names(valores_criticos)
   ) {
     stop(
-      "No se encontraron valores críticos para la especificación ",
-      tipo
+      "No se encontró el valor crítico del 5 % devuelto por urca::ur.df() ",
+      "para la especificación ", tipo, ". Nombres disponibles: ",
+      paste(names(valores_criticos), collapse = ", ")
     )
   }
 
-  critico_5 <- as.numeric(
-    valores_criticos[fila_critica, "5pct"]
-  )
+  critico_5 <- unname(as.numeric(valores_criticos[["5pct"]]))
 
   # Estadístico reportado por urca.
   estadistico_urca <- as.numeric(
@@ -2394,7 +2392,8 @@ for (i in seq_along(series_W)) {
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_serie_1.png")
+  ruta_figura("acf_serie_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2405,7 +2404,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "pacf_serie_1.png")
+  ruta_figura("pacf_serie_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2418,7 +2418,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_serie_2.png")
+  ruta_figura("acf_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2429,7 +2430,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "pacf_serie_2.png")
+  ruta_figura("pacf_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2442,7 +2444,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_serie_3.png")
+  ruta_figura("acf_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2453,7 +2456,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "pacf_serie_3.png")
+  ruta_figura("pacf_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
