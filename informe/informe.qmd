@@ -13,47 +13,90 @@ format:
     embed-resources: true
 ---
 
+```{r setup-proyecto, include=FALSE}
+# Encontrar la raíz del repositorio sin depender de si Quarto se ejecuta
+# desde la carpeta principal o desde informe/.
+buscar_raiz_proyecto <- function(inicial = getwd()) {
+  candidato <- normalizePath(
+    inicial,
+    winslash = "/",
+    mustWork = TRUE
+  )
+
+  for (i in 0:10) {
+    estructura_ok <-
+      file.exists(file.path(candidato, "R", "00-lectura.R")) &&
+      file.exists(file.path(candidato, "R", "01-transformacion.R")) &&
+      all(file.exists(file.path(
+        candidato,
+        "datos",
+        paste0("ST5NEW-serie-", 1:3, ".csv")
+      )))
+
+    if (estructura_ok) {
+      return(normalizePath(candidato, winslash = "/", mustWork = TRUE))
+    }
+
+    padre <- dirname(candidato)
+    if (identical(padre, candidato)) {
+      break
+    }
+    candidato <- padre
+  }
+
+  stop(
+    "No se encontró la raíz del proyecto. Ejecuta el renderizado desde " ,
+    "el repositorio o desde su carpeta informe/."
+  )
+}
+
+raiz_proyecto <- buscar_raiz_proyecto(getwd())
+
+# Fijar la raíz del repositorio como directorio de ejecución de los chunks.
+knitr::opts_knit$set(root.dir = raiz_proyecto)
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+
+# Resolver las figuras como rutas absolutas desde la raíz del repositorio.
+# En include_graphics() se usa rel_path = FALSE para impedir que knitr las
+# convierta automáticamente en rutas relativas a informe/informe.qmd.
+ruta_figura <- function(nombre) {
+  ruta <- file.path(raiz_proyecto, "figs", nombre)
+
+  if (!file.exists(ruta)) {
+    stop(
+      "No se encontró la figura: ", ruta,
+      "\nRaíz detectada: ", raiz_proyecto,
+      "\nDirectorio de trabajo del chunk: ", getwd(),
+      "\nVerifica que la figura exista en la carpeta figs/ de la raíz del repositorio."
+    )
+  }
+
+  normalizePath(ruta, winslash = "/", mustWork = TRUE)
+}
+```
+
 # Introducción
 
-El presente trabajo desarrolla el análisis de tres series de tiempo univariadas simuladas, asignadas al equipo ST5NEW, en el marco de la asignatura Series de Tiempo de la Universidad Nacional de Colombia, sede Medellín.
+En este informe analizamos las tres series simuladas asignadas al equipo ST5NEW en la asignatura Series de Tiempo de la Universidad Nacional de Colombia, sede Medellín.
 
-El propósito es estudiar la escala de las series, determinar su orden de integración, identificar posibles estructuras autorregresivas y de promedios móviles, estimar modelos ARIMA y validar su adecuación estadística.
+Seguimos las etapas de Box–Jenkins: examinamos la escala y el orden de integración, identificamos y estimamos modelos ARIMA y, al final, revisamos sus residuos para valorar el ajuste.
 
-Las tres series se analizan utilizando la totalidad de las observaciones entregadas por el profesor. No se modifican, eliminan ni imputan datos.
+Trabajamos con todas las observaciones entregadas, sin eliminar, modificar ni imputar datos.
 
 # Las tres series y su contexto
 
 ## Fichas descriptivas de las series
 
-Para cada serie se verifica su nombre, unidad de medida, frecuencia, periodo de observación, número de datos, valor mínimo, máximo y media.
+La tabla reúne las características básicas de las tres series: unidad, frecuencia, periodo observado, tamaño de muestra y estadísticos descriptivos.
 
-Las estadísticas se calculan directamente a partir de los archivos CSV originales mediante funciones desarrolladas en R.
+Todos estos valores se obtienen directamente de los archivos CSV mediante las funciones de lectura del equipo.
 
 ```{r}
-# Identificar la raiz del proyecto
-
-candidatos <- c(".", "..")
-
-rutas_validas <- candidatos[
-  vapply(
-    candidatos,
-    function(x) file.exists(
-      file.path(x, "R", "00-lectura.R")
-    ),
-    logical(1)
-  )
-]
-
-if (length(rutas_validas) == 0) {
-  stop("No se encuentra la carpeta principal del proyecto.")
-}
-
-raiz_proyecto <- normalizePath(
-  rutas_validas[1],
-  winslash = "/"
-)
-
-# Cargar funciones propias
+# Cargar funciones propias desde la raíz del repositorio.
 
 source(file.path(raiz_proyecto, "R", "00-lectura.R"))
 source(file.path(raiz_proyecto, "R", "01-transformacion.R"))
@@ -118,7 +161,7 @@ knitr::kable(
 )
 ```
 
-La tabla anterior permite verificar las características de cada serie mediante código reproducible, en lugar de presentar estadísticas calculadas manualmente.
+Las tres series tienen tamaños y escalas distintas: la primera contiene 208 observaciones semanales, la segunda 88 observaciones anuales y la tercera 144 observaciones mensuales. Estas diferencias se tendrán en cuenta al interpretar los gráficos y las pruebas posteriores.
 
 ## Interpretación de las series según su contexto
 
@@ -140,71 +183,19 @@ La serie representa la cantidad mensual de reclamos presentados por los usuarios
 
 ### Gráficos temporales
 
-En primer lugar, se analiza gráficamente el comportamiento temporal de las tres series para identificar posibles cambios en su nivel y en su dispersión. Posteriormente, se estudia la relación entre el nivel medio y la variabilidad de las primeras diferencias mediante ocho bloques consecutivos de igual tamaño.
+Comenzamos observando la evolución de cada serie en el tiempo. Luego dividimos las observaciones en ocho bloques consecutivos para comparar el nivel medio de cada bloque con la variabilidad de sus primeras diferencias.
 
-Para cada bloque se calcula la media de la serie y la desviación estándar muestral de sus primeras diferencias. La relación entre estas dos cantidades permite explorar si la dispersión de los cambios depende del nivel de la serie.
+En cada bloque calculamos la media de la serie y la desviación estándar de sus primeras diferencias. La comparación permite ver si los cambios tienden a ser más o menos dispersos a medida que cambia el nivel.
 
-Se utiliza la desviación estándar de las primeras diferencias y no la desviación estándar de los niveles, porque el nivel puede presentar tendencias y cambios persistentes. En consecuencia, su dispersión puede mezclar movimientos de largo plazo con variaciones de corto plazo. Las primeras diferencias permiten estudiar más directamente la variabilidad de los cambios entre períodos consecutivos.
+Usamos la desviación estándar de las primeras diferencias porque nos interesa la variabilidad de los cambios entre periodos. La dispersión de los niveles también recoge tendencias y movimientos persistentes, por lo que no permite aislar con la misma claridad las fluctuaciones de corto plazo.
 
 #### Preparación y lectura de los datos
 
-El siguiente código identifica la raíz del proyecto y carga las funciones de lectura y transformación desarrolladas por el equipo.
+A continuación se cargan las funciones de lectura y transformación y se preparan las tres series para el análisis.
 
 ```{r configuracion-proyecto, include=FALSE}
-knitr::opts_chunk$set(
-  echo = TRUE,
-  warning = FALSE,
-  message = FALSE
-)
-
-# Buscar la raíz del proyecto.
-buscar_raiz <- function(inicial) {
-
-  candidato <- normalizePath(
-    inicial,
-    winslash = "/",
-    mustWork = TRUE
-  )
-
-  for (i in 0:5) {
-
-    scripts_ok <-
-      file.exists(file.path(candidato, "R", "00-lectura.R")) ||
-      file.exists(file.path(candidato, "00-lectura.R"))
-
-    datos_ok <- all(vapply(
-      paste0("ST5NEW-serie-", 1:3, ".csv"),
-      function(nombre) {
-        file.exists(file.path(candidato, "datos", nombre)) ||
-          file.exists(file.path(candidato, nombre))
-      },
-      logical(1)
-    ))
-
-    if (scripts_ok && datos_ok) {
-      return(candidato)
-    }
-
-    padre <- dirname(candidato)
-
-    if (identical(padre, candidato)) {
-      break
-    }
-
-    candidato <- padre
-  }
-
-  stop(
-    "No se encontró la raíz del proyecto. ",
-    "Verifica la ubicación de los scripts R y de los archivos CSV."
-  )
-}
-
-raiz_proyecto <- buscar_raiz(getwd())
-
-# Establecer la raíz como directorio de trabajo
-# para los siguientes bloques.
-knitr::opts_knit$set(root.dir = raiz_proyecto)
+# La raíz del proyecto y las opciones globales de knitr se configuran
+# en el chunk setup-proyecto, al inicio del documento.
 ```
 
 ```{r lectura-series, include=FALSE}
@@ -281,7 +272,7 @@ unidades <- c(
 
 #### Gráficos de las series en el tiempo
 
-Se construyen los gráficos temporales de las tres series. Cada gráfico contiene el título, los ejes con sus respectivas unidades y las fechas. El número de observaciones se presenta en el caption de cada figura.
+Los gráficos muestran la evolución de cada variable en su unidad original. También incluyen las fechas y el número de observaciones para facilitar la lectura de cada trayectoria.
 
 ```{r generar-graficos-temporales, include=FALSE}
 grafico_temporal_quarto <- function(datos, nombre, unidad, archivo) {
@@ -348,7 +339,8 @@ for (i in seq_along(series)) {
 
 ```{r figura-temporal-serie-1, echo=FALSE, fig.cap="Evolución temporal de la anomalía semanal de temperatura (n = 208)."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "serie_temporal_1.png")
+  ruta_figura("serie_temporal_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -356,7 +348,8 @@ knitr::include_graphics(
 
 ```{r figura-temporal-serie-2, echo=FALSE, fig.cap="Evolución temporal del nivel medio anual de la laguna (n = 88)."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "serie_temporal_2.png")
+  ruta_figura("serie_temporal_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -364,13 +357,14 @@ knitr::include_graphics(
 
 ```{r figura-temporal-serie-3, echo=FALSE, fig.cap="Evolución temporal de los reclamos mensuales por facturación (n = 144)."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "serie_temporal_3.png")
+  ruta_figura("serie_temporal_3.png"),
+  rel_path = FALSE
 )
 ```
 
 #### Cálculo de las estadísticas por bloques
 
-Para estudiar la relación entre nivel y dispersión, se divide cada serie en ocho bloques consecutivos de igual tamaño.
+Para comparar el nivel y la dispersión, cada serie se organiza en ocho bloques consecutivos de igual tamaño.
 
 Para cada bloque se calcula la media:
 
@@ -390,7 +384,7 @@ s_{\Delta,i}
 }.
 $$
 
-Aquí, $m_i$ representa el número de observaciones del bloque y $\Delta Z_{it}$ corresponde a la primera diferencia dentro de ese bloque.
+En esta expresión, $m_i$ es el número de observaciones del bloque y $\Delta Z_{it}$ es el cambio entre dos observaciones consecutivas dentro de él.
 
 ```{r calculo-bloques}
 # Aplicar bloques_escala() a las tres series.
@@ -454,7 +448,7 @@ knitr::kable(
 
 #### Gráficos de relación entre nivel y dispersión
 
-Cuando las medias de todos los bloques son positivas, se estima la relación:
+En las series cuyos bloques tienen medias positivas, la relación entre nivel y dispersión se estudia mediante el siguiente ajuste log-log:
 
 $$
 \log(s_{\Delta,i})
@@ -468,7 +462,7 @@ $$
 \hat{\lambda}=1-\hat{\beta}.
 $$
 
-Si existen medias nulas o negativas, no es posible aplicar el logaritmo al nivel medio. En ese caso se presenta un ajuste alternativo, manteniendo las medias en su escala original. Su pendiente no se interpreta como una estimación de $\lambda$.
+La primera serie contiene bloques con medias negativas, así que no puede usarse el ajuste log-log. Para ella se presenta el ajuste con el nivel en su escala original; su pendiente se reporta solo como descripción y no se interpreta como una estimación de $\lambda$.
 
 ```{r generar-graficos-escala, include=FALSE}
 grafico_escala_quarto <- function(resultado, nombre, unidad, archivo) {
@@ -607,7 +601,8 @@ resumen_escala <- data.frame(
 
 ```{r figura-escala-serie-1, echo=FALSE, fig.cap="Desviación estándar de las primeras diferencias frente al nivel medio por bloques: serie 1."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "escala_varianza_1.png")
+  ruta_figura("escala_varianza_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -615,7 +610,8 @@ knitr::include_graphics(
 
 ```{r figura-escala-serie-2, echo=FALSE, fig.cap="Desviación estándar de las primeras diferencias frente al nivel medio por bloques: serie 2."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "escala_varianza_2.png")
+  ruta_figura("escala_varianza_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -623,11 +619,12 @@ knitr::include_graphics(
 
 ```{r figura-escala-serie-3, echo=FALSE, fig.cap="Desviación estándar de las primeras diferencias frente al nivel medio por bloques: serie 3."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "escala_varianza_3.png")
+  ruta_figura("escala_varianza_3.png"),
+  rel_path = FALSE
 )
 ```
 
-Los resultados de las regresiones por bloques se resumen a continuación.
+La tabla resume las pendientes y los coeficientes de determinación obtenidos para las tres series.
 
 ```{r tabla-resumen-escala}
 knitr::kable(
@@ -637,11 +634,11 @@ knitr::kable(
 )
 ```
 
-Para la primera serie, existen bloques con medias negativas. Por esta razón, no se puede realizar el ajuste log-log convencional. Se utiliza el ajuste alternativo con las medias en su escala original, pero su pendiente no permite estimar $\lambda$.
+En la serie 1 el ajuste log-log no es aplicable porque algunos bloques tienen medias negativas. El ajuste alternativo explica muy poco de la variación observada ($R^2=0.0168$), por lo que no ofrece una estimación útil de $\lambda$.
 
-En la segunda serie, aunque todas las medias de los bloques son positivas y es posible aplicar el ajuste log-log, debe considerarse el coeficiente de determinación. Un valor bajo indica que la pendiente no representa evidencia confiable de una relación entre nivel y dispersión.
+En la serie 2 el ajuste log-log sí puede calcularse, pero su $R^2$ es apenas 0.0091. La pendiente tan pronunciada no constituye evidencia de una relación clara entre el nivel y la dispersión, así que no la usamos para elegir la transformación.
 
-En la tercera serie, la pendiente permite explorar la relación entre el nivel medio y la variabilidad de los cambios. La aproximación obtenida para el parámetro de transformación es:
+En la serie 3 el ajuste por bloques entrega $\hat\lambda\approx0.7234$. El ajuste explica una parte limitada de la variabilidad ($R^2=0.2738$), de modo que tomamos este valor solo como referencia exploratoria y lo contrastamos con el perfil de Box–Cox.
 
 $$
 \hat{\lambda}_{\text{bloques}}
@@ -649,11 +646,11 @@ $$
 1-\hat{\beta}.
 $$
 
-Este resultado tiene carácter exploratorio y debe complementarse con el perfil de log-verosimilitud de Box-Cox.
+Por esta razón, la decisión sobre la transformación se apoya principalmente en el perfil de log-verosimilitud que se presenta a continuación.
 
 ## Perfil de log-verosimilitud de Box-Cox
 
-La transformación de Box y Cox se utiliza para estabilizar la varianza cuando la dispersión de una serie depende de su nivel. Su expresión es:
+Para las series positivas examinamos la familia de transformaciones de Box–Cox, que permite ajustar la escala cuando la variabilidad cambia con el nivel de la serie:
 
 $$
 g_\lambda(Z_t)=
@@ -665,19 +662,19 @@ $$
 
 Algunos valores particulares del parámetro son:
 
-- $\lambda=1$: conserva la escala original, salvo una constante aditiva.
-- $\lambda=0$: corresponde al logaritmo natural.
-- $\lambda=0.5$: corresponde a una transformación de raíz cuadrada reescalada.
+-   $\lambda=1$: conserva la escala original, salvo una constante aditiva.
+-   $\lambda=0$: corresponde al logaritmo natural.
+-   $\lambda=0.5$: corresponde a una transformación de raíz cuadrada reescalada.
 
-Para seleccionar el parámetro se utiliza el perfil de log-verosimilitud de $\lambda$, incluyendo el jacobiano de la transformación. Este procedimiento permite comparar diferentes valores del parámetro considerando la escala transformada y la dependencia temporal de la serie.
+La elección de $\lambda$ se basa en el perfil de log-verosimilitud con el jacobiano incluido. Así comparamos las transformaciones dentro de una misma especificación temporal, sin dejar por fuera el efecto del cambio de escala.
 
-Para calcular los perfiles de las series positivas se utiliza un modelo AR(1) con constante y tendencia determinística, estimado mediante máxima verosimilitud. Esta especificación permite considerar una tendencia lineal y la dependencia temporal de corto plazo. La misma especificación se utiliza para comparar las transformaciones antes de determinar el orden de integración.
+En las series 2 y 3 calculamos el perfil con un AR(1), constante y tendencia determinística, estimado por máxima verosimilitud. Se mantiene la misma especificación en ambas para que la comparación de los valores de $\lambda$ sea consistente.
 
 ### Serie 1. Anomalía de la temperatura del agua cruda
 
-La primera serie contiene valores negativos y nulos. La familia estándar de Box-Cox requiere que todas las observaciones sean estrictamente positivas, debido a que involucra potencias y logaritmos de los valores observados.
+La serie 1 incluye valores negativos y nulos. Como la transformación estándar de Box–Cox requiere observaciones estrictamente positivas, no la aplicamos a esta variable.
 
-Por lo tanto, no es posible aplicar directamente esta transformación a la serie 1. Tampoco se introduce un desplazamiento artificial de los datos, pues esto modificaría la escala original y podría afectar la interpretación del fenómeno.
+Tampoco desplazamos artificialmente los datos para hacerlos positivos: ese cambio alteraría la escala original y dificultaría la interpretación de la anomalía de temperatura.
 
 En consecuencia, se decide conservar la escala original:
 
@@ -687,9 +684,9 @@ $$
 
 ### Serie 2. Nivel medio anual de la laguna de Celeste
 
-La segunda serie contiene únicamente valores positivos, por lo que es posible aplicar la familia de Box-Cox.
+La serie 2 contiene únicamente valores positivos, así que podemos calcular su perfil de Box–Cox.
 
-Se calcula el perfil de log-verosimilitud utilizando un modelo AR(1) con constante y tendencia determinística. La grilla se amplía para examinar si existe un máximo interior y si el intervalo de confianza del 95 % queda contenido dentro del rango explorado.
+El máximo del perfil se alcanza en $\hat\lambda=10$, que coincide con el extremo superior de la grilla. El intervalo reportado va de $-10$ a $10$ y está truncado por los límites de búsqueda; por tanto, no tenemos un máximo interior que permita cerrar el intervalo. Aun así, $G(0)=0.1194$ y $G(1)=0.1069$, ambos muy por debajo del valor crítico 3.841. La elección $\lambda=1$ es compatible con el perfil y conserva la escala original, por lo que resulta una opción sencilla e interpretable.
 
 ```{r perfil-boxcox-serie-2}
 perfil_s2 <- perfil_lambda(
@@ -724,19 +721,20 @@ knitr::kable(
 
 ```{r figura-perfil-serie-2, echo=FALSE, fig.cap="Perfil de log-verosimilitud de Box-Cox para el nivel medio anual de la laguna."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "perfil_lambda_serie_2.png")
+  ruta_figura("perfil_lambda_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
-La estimación de $\lambda$ y su intervalo se reportan con los resultados del perfil calculado en R. Si el máximo aparece en uno de los extremos de la grilla, el intervalo debe considerarse abierto o truncado. En ese caso no se cuenta con un máximo interior ni con límites de confianza definitivos.
+El resultado confirma que el máximo está en el borde de la grilla y que el intervalo no queda delimitado por el perfil dentro del rango explorado. Por eso no interpretamos $\hat\lambda=10$ como una estimación interior precisa.
 
-Si el perfil no identifica un intervalo cerrado, se conserva provisionalmente $\lambda=1$, equivalente a mantener la escala original salvo por un desplazamiento constante. Esta decisión evita introducir una transformación adicional cuando el perfil no permite identificar con precisión un valor distinto.
+Trabajamos entonces con $\lambda=1$. Esta elección no afirma que el máximo verdadero sea uno; indica que, entre los valores habituales compatibles con el perfil, preferimos conservar la escala original.
 
 ### Serie 3. Reclamos por facturación
 
-La tercera serie contiene únicamente valores positivos, por lo que puede utilizarse la familia de Box-Cox.
+La serie 3 también tiene todos sus valores positivos, así que calculamos su perfil de Box–Cox con la misma especificación AR(1), constante y tendencia.
 
-Se calcula el perfil de log-verosimilitud utilizando un modelo AR(1) con constante y tendencia determinística, mediante máxima verosimilitud e incluyendo el jacobiano.
+El perfil se estima por máxima verosimilitud e incluye el jacobiano de la transformación. En la grilla evaluada, el máximo se ubica en $\hat\lambda=0.69$.
 
 ```{r perfil-boxcox-serie-3}
 perfil_s3 <- perfil_lambda(
@@ -771,13 +769,14 @@ knitr::kable(
 
 ```{r figura-perfil-serie-3, echo=FALSE, fig.cap="Perfil de log-verosimilitud de Box-Cox para los reclamos mensuales por facturación."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "perfil_lambda_serie_3.png")
+  ruta_figura("perfil_lambda_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
 ### Selección de los valores de transformación
 
-Para seleccionar un valor interpretable se consideran los valores habituales de la familia de Box-Cox: $0$, $0.5$ y $1$. Se elige un valor que pertenezca al intervalo de confianza del 95 % y que esté próximo al máximo del perfil.
+En la serie 3 el cálculo presentó dos ajustes fallidos y no fue posible certificar un intervalo de confianza cerrado. Por eso no podemos afirmar que $0.69$ pertenezca a un intervalo del 95 % válido. Conservamos $\lambda=0.69$, el máximo de la grilla, como la transformación de trabajo, dejando explícita esta limitación.
 
 ```{r seleccion-lambda}
 # Función para elegir un valor redondeado dentro del intervalo.
@@ -893,13 +892,13 @@ knitr::kable(
 )
 ```
 
-Para la segunda serie, el perfil no permite identificar un intervalo cerrado, se conserva provisionalmente $\lambda=1$. Esta elección equivale a mantener la escala original salvo por un desplazamiento constante, pero no debe interpretarse como una estimación precisa del parámetro.
+Para la serie 2 usamos $\lambda=1$. Aunque el máximo del perfil aparece en el extremo de la grilla, tanto $0$ como $1$ quedan dentro de la región compatible con el perfil al 95 %. La elección de uno mantiene la escala original y evita introducir una transformación que los resultados no exigen.
 
-Para la tercera serie, se selecciona el valor interpretable más próximo al máximo del perfil cuando este pertenece al intervalo de confianza.
+Para la serie 3 usamos $\lambda=0.69$, el máximo estimado del perfil. Esta elección debe leerse con cautela porque los dos ajustes fallidos impidieron obtener un intervalo de confianza cerrado.
 
 ## Interpretación de las series transformadas y sus primeras diferencias
 
-Una vez seleccionadas las transformaciones, es necesario interpretar qué representa la serie transformada y qué significado tiene su primera diferencia en las unidades del problema.
+Con las transformaciones definidas, interpretamos ahora qué mide cada serie transformada y cómo se lee su primera diferencia en el contexto de la empresa.
 
 La primera diferencia de una serie transformada se define como:
 
@@ -915,7 +914,7 @@ $$
 g(Z_t)=Z_t.
 $$
 
-La serie transformada representa la anomalía semanal de la temperatura del agua cruda en la bocatoma, medida en grados Celsius.
+En la serie 1 no cambiamos la escala: $g(Z_t)$ sigue siendo la anomalía semanal de temperatura, medida en grados Celsius.
 
 Su primera diferencia es:
 
@@ -923,17 +922,17 @@ $$
 \nabla g(Z_t)=Z_t-Z_{t-1}.
 $$
 
-Esta cantidad representa el cambio de la anomalía de temperatura entre dos semanas consecutivas, también medido en grados Celsius.
+Su primera diferencia mide cuánto aumentó o disminuyó la anomalía con respecto a la semana anterior, en grados Celsius por semana.
 
 ### Serie 2. Nivel medio anual de la laguna de Celeste
 
-Para la segunda serie, cuando se elige $\lambda=1$, la transformación de Box-Cox es:
+En la serie 2 elegimos $\lambda=1$, de modo que la transformación es:
 
 $$
 g(Z_t)=Z_t-1.
 $$
 
-Esta transformación conserva la escala original, salvo por un desplazamiento constante.
+El cambio de escala es solo un desplazamiento de una unidad; por tanto, las diferencias mantienen exactamente la variación anual del nivel de la laguna.
 
 Su primera diferencia es:
 
@@ -945,11 +944,11 @@ $$
 Z_t-Z_{t-1}.
 $$
 
-Esta cantidad representa el cambio del nivel medio de la laguna entre dos años consecutivos, medido en metros. El desplazamiento constante desaparece al diferenciar.
+La primera diferencia es el aumento o la disminución del nivel medio de la laguna entre dos años consecutivos, expresado en metros por año.
 
 ### Serie 3. Reclamos por facturación
 
-Para la tercera serie se utiliza el valor de $\lambda$ seleccionado a partir del intervalo de confianza del perfil.
+En la serie 3 usamos $\lambda=0.69$, el máximo del perfil de Box–Cox. Como no fue posible obtener un intervalo cerrado, esta transformación se mantiene como una elección de trabajo y no como una selección respaldada por un intervalo del 95 %.
 
 La transformación general es:
 
@@ -995,11 +994,11 @@ $$
 \frac{Z_t-Z_{t-1}}{\sqrt{Z_{t-1}}}.
 $$
 
-Por tanto, la primera diferencia aproxima el cambio mensual en el número de reclamos, ajustado por el nivel de reclamos del mes anterior.
+Así, la primera diferencia mide el cambio mensual de los reclamos en una escala que también tiene en cuenta el nivel observado el mes anterior.
 
 #### Construcción de las series transformadas
 
-Finalmente, se construyen las series transformadas que se utilizarán en la siguiente sección para estudiar el orden de integración.
+Aplicamos las transformaciones elegidas y conservamos las 208, 88 y 144 observaciones originales, respectivamente. Las series resultantes se utilizan en el análisis de integración.
 
 ```{r construir-series-transformadas}
 # Serie 1: conservar la escala original.
@@ -1048,21 +1047,21 @@ knitr::kable(
 )
 ```
 
-En síntesis, las transformaciones seleccionadas permiten trabajar con una escala apropiada para cada serie antes de estudiar su estacionariedad en media y determinar el orden de integración en la siguiente sección.
+En adelante trabajamos con la serie 1 en su escala original, con la serie 2 desplazada una unidad ($\lambda=1$) y con la serie 3 transformada con $\lambda=0.69$. Sobre estas tres series evaluamos el orden de integración.
 
 # Orden de integración
 
-El análisis del orden de integración se realiza sobre las series transformadas seleccionadas en la sección anterior. El objetivo es determinar cuántas diferencias son necesarias para obtener una serie estacionaria, evitando diferenciar excesivamente.
+Con las series ya transformadas, el siguiente paso es establecer cuántas diferencias necesita cada una para alcanzar estacionariedad. Buscamos el menor orden que esté respaldado por la evidencia, para no introducir diferencias innecesarias.
 
-Para ello se estudian las varianzas, las autocorrelaciones muestrales, las funciones de autocorrelación y las pruebas aumentadas de Dickey-Fuller. Finalmente, se evalúa la necesidad de incluir una constante en las series diferenciadas.
+Para tomar esta decisión comparamos las varianzas y las ACF en niveles y diferencias, y aplicamos las pruebas ADF de forma secuencial. Después evaluamos si la media de la serie diferenciada justifica incluir una constante.
 
 ## Análisis de varianzas y autocorrelaciones
 
 Se construyen tres versiones de cada serie transformada:
 
-- La serie en niveles, \(g(Z_t)\).
-- Su primera diferencia, \(\nabla g(Z_t)\).
-- Su segunda diferencia, \(\nabla^2 g(Z_t)\).
+-   La serie en niveles, (g(Z_t)).
+-   Su primera diferencia, (\nabla g(Z_t)).
+-   Su segunda diferencia, (\nabla\^2 g(Z_t)).
 
 La primera diferencia se define como:
 
@@ -1078,13 +1077,13 @@ $$
 \nabla g(Z_t)-\nabla g(Z_{t-1}).
 $$
 
-Para cada versión se calcula la varianza muestral y la autocorrelación de primer orden, denotada por \(r_1\). También se examinan sus funciones de autocorrelación muestrales.
+Para cada serie calculamos la varianza y la autocorrelación de primer orden en niveles, primera diferencia y segunda diferencia. También revisamos las ACF para identificar cómo cambia la persistencia al diferenciar.
 
-La varianza permite comparar la dispersión de las distintas versiones de la serie. Por su parte, \(r_1\) y la ACF permiten estudiar la persistencia temporal y determinar si la dependencia disminuye después de diferenciar.
+La varianza muestra cómo cambia la dispersión entre las tres versiones, mientras que $r_1$ y la ACF permiten evaluar si la dependencia temporal disminuye después de diferenciar.
 
 ### Cálculos de las diferencias
 
-Se utilizan las funciones `diferencias_serie()` y `resumen_diferencias()` implementadas en el archivo `02-integracion.R`.
+Las diferencias y sus resúmenes se calculan con las funciones `diferencias_serie()` y `resumen_diferencias()` del módulo de integración.
 
 ```{r preparar-integracion, include=FALSE}
 # Cargar las funciones de integración.
@@ -1148,11 +1147,11 @@ knitr::kable(
 )
 ```
 
-La regla de la varianza mínima sugiere seleccionar el menor número de diferencias que permita estabilizar la serie. Sin embargo, esta regla no debe utilizarse de manera aislada: también es necesario examinar la forma de la ACF y las pruebas de raíz unitaria.
+En las tres series, la varianza alcanza su mínimo después de una diferencia: pasa de 0.5499 a 0.0183 en la serie 1, de 2.2653 a 0.6165 en la serie 2 y de 712.1230 a 4.9469 en la serie 3. Al aplicar una segunda diferencia, la varianza vuelve a aumentar en los tres casos. La autocorrelación de primer orden también disminuye notablemente después de la primera diferencia. Esta evidencia apunta a $d=1$ y no respalda una segunda diferencia.
 
 ### Funciones de autocorrelación muestrales
 
-Se presentan las ACF de los niveles, las primeras diferencias y las segundas diferencias de cada serie.
+Las ACF de niveles y de las dos primeras diferencias permiten ver directamente cómo cambia la persistencia en cada serie.
 
 El número máximo de rezagos se establece mediante:
 
@@ -1160,7 +1159,7 @@ $$
 m=\min\left(24,\left\lfloor\frac{T}{4}\right\rfloor\right).
 $$
 
-Esta elección permite examinar la dependencia temporal utilizando una cantidad de rezagos proporcional al tamaño de la muestra, con un límite de 24.
+El límite de 24 rezagos permite comparar la dependencia de corto y mediano plazo sin extender el análisis más allá de lo que permite el tamaño de las muestras.
 
 ```{r generar-acf-integracion, include=FALSE}
 # Función para generar las ACF de las tres versiones de una serie.
@@ -1235,7 +1234,8 @@ for (i in seq_along(series_transformadas)) {
 
 ```{r acf-integracion-serie-1, echo=FALSE, fig.cap="ACF de la serie transformada, primera diferencia y segunda diferencia de la serie 1."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_integracion_serie_1.png")
+  ruta_figura("acf_integracion_serie_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -1243,7 +1243,8 @@ knitr::include_graphics(
 
 ```{r acf-integracion-serie-2, echo=FALSE, fig.cap="ACF de la serie transformada, primera diferencia y segunda diferencia de la serie 2."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_integracion_serie_2.png")
+  ruta_figura("acf_integracion_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -1251,17 +1252,18 @@ knitr::include_graphics(
 
 ```{r acf-integracion-serie-3, echo=FALSE, fig.cap="ACF de la serie transformada, primera diferencia y segunda diferencia de la serie 3."}
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_integracion_serie_3.png")
+  ruta_figura("acf_integracion_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
 ### Interpretación de las varianzas y las ACF
 
-La interpretación de las tres series se realiza considerando conjuntamente la varianza, la autocorrelación de primer orden y la forma de las ACF.
+La evidencia de las tres medidas apunta en la misma dirección: una primera diferencia reduce la varianza y la persistencia, mientras que una segunda diferencia aumenta la varianza y genera autocorrelaciones de primer orden más negativas.
 
-En una serie no estacionaria, la ACF suele mostrar una disminución lenta de las autocorrelaciones, lo cual indica persistencia temporal. Después de aplicar una diferenciación adecuada, se espera que la dependencia disminuya y que la ACF presente un comportamiento más compatible con una serie estacionaria.
+En niveles, las tres series presentan autocorrelaciones de primer orden elevadas (0.9733, 0.8236 y 0.9719). Después de diferenciar una vez, esos valores bajan a -0.4184, 0.1893 y 0.1684, respectivamente. La caída de la persistencia coincide con la reducción de las varianzas y respalda el uso de una diferencia.
 
-También es importante examinar la segunda diferencia. Si su varianza es mayor que la de la primera diferencia y aparece una autocorrelación negativa marcada en el primer rezago, esto puede indicar una diferenciación excesiva.
+La segunda diferencia eleva las varianzas a 0.0521, 1.0038 y 8.2735, y deja autocorrelaciones de primer orden de -0.6777, -0.3182 y -0.3759. Este patrón es consistente con una diferenciación adicional innecesaria, por lo que la descartamos.
 
 Para comparar las tres versiones se calcula cuál tiene la varianza más pequeña:
 
@@ -1295,11 +1297,11 @@ knitr::kable(
 )
 ```
 
-La varianza mínima constituye un primer criterio para determinar el orden de integración. No obstante, la decisión definitiva se toma utilizando también las pruebas aumentadas de Dickey-Fuller que se desarrollan a continuación.
+La comparación de varianzas y ACF sugiere $d=1$ para las tres series. A continuación contrastamos esta conclusión con las pruebas ADF.
 
 ## Pruebas aumentadas de Dickey-Fuller
 
-Las pruebas aumentadas de Dickey-Fuller permiten evaluar si una serie presenta una raíz unitaria. La hipótesis nula corresponde a la existencia de una raíz unitaria, mientras que la alternativa indica estacionariedad bajo la especificación determinista seleccionada.
+Las pruebas ADF se usan para determinar si cada serie conserva una raíz unitaria. La hipótesis nula plantea que existe una raíz unitaria; la alternativa indica estacionariedad respecto de la especificación determinista que se haya elegido.
 
 La regresión general de la prueba ADF es:
 
@@ -1309,11 +1311,11 @@ $$
 +\sum_{j=1}^{p}\delta_j\Delta Y_{t-j}+a_t.
 $$
 
-La especificación determinista puede incluir:
+Según el comportamiento de la serie, la regresión ADF puede incluir:
 
-- Sin constante ni tendencia: `none`.
-- Con constante: `drift`.
-- Con constante y tendencia lineal: `trend`.
+-   Sin constante ni tendencia: `none`.
+-   Con constante: `drift`.
+-   Con constante y tendencia lineal: `trend`.
 
 El estadístico de prueba se calcula como:
 
@@ -1321,25 +1323,25 @@ $$
 \tau=\frac{\hat{\gamma}}{SE(\hat{\gamma})}.
 $$
 
-Bajo la hipótesis nula, este estadístico no sigue una distribución t de Student convencional. Por esta razón, se utilizan los valores críticos específicos de Dickey-Fuller correspondientes a cada especificación determinista.
+Bajo la hipótesis nula, $\tau$ no sigue una distribución t convencional. Por eso la decisión se toma con los valores críticos de Dickey–Fuller correspondientes a cada especificación, obtenidos aquí mediante `urca::ur.df()`.
 
 ### Especificación determinista y selección de rezagos
 
-De acuerdo con la lectura de los gráficos temporales, se utilizan las siguientes especificaciones:
+La inspección de los gráficos llevó a utilizar una tendencia determinística en las series 1 y 3, y una constante en la serie 2. Para las primeras diferencias se mantuvo una constante en las tres pruebas.
 
-- Serie 1: constante y tendencia, debido a su evolución ascendente.
-- Serie 2: constante, para evaluar la presencia de una raíz unitaria con deriva.
-- Serie 3: constante y tendencia, debido a su crecimiento sostenido.
+-   Serie 1: constante y tendencia, debido a su evolución ascendente.
+-   Serie 2: constante, para evaluar la presencia de una raíz unitaria con deriva.
+-   Serie 3: constante y tendencia, debido a su crecimiento sostenido.
 
-Para las primeras diferencias se utiliza una especificación con constante. Para las segundas diferencias se utiliza una especificación sin constante ni tendencia.
+En las tres primeras diferencias usamos `drift`; la especificación `none` se reserva para las segundas diferencias, aunque no fue necesario llegar a esa etapa porque las primeras diferencias ya rechazaron la raíz unitaria.
 
-Los rezagos de las regresiones ADF se seleccionan mediante el criterio BIC, utilizando la misma muestra para comparar los órdenes candidatos. Se consideran como máximo ocho rezagos, sujetos al tamaño de cada serie.
+El BIC seleccionó un rezago en los niveles de las series 1 y 2, ninguno en la serie 3 y cero rezagos en las tres primeras diferencias. La selección se hizo con una muestra común para comparar los órdenes candidatos.
 
-La estrategia de evaluación es secuencial: primero se aplica la prueba a la serie transformada; si no se rechaza la hipótesis nula, se aplica a la primera diferencia; si tampoco se rechaza, se evalúa la segunda diferencia.
+Las pruebas se aplicaron primero en niveles y, al no rechazarse la raíz unitaria, se repitieron sobre la primera diferencia. En esta segunda etapa las tres series rechazaron la hipótesis nula, por lo que no fue necesario probar la segunda diferencia.
 
 ### Ejecución de las pruebas ADF
 
-Se utilizan las funciones `seleccionar_rezagos_adf()`, `adf_propio()` y `verificar_adf_urca()` del archivo `02-integracion.R`.
+La selección de rezagos y la prueba ADF propia se implementan en `02-integracion.R`; los resultados se contrastan con `urca::ur.df()`.
 
 ```{r preparar-adf, include=FALSE}
 # Cargar las funciones de integración.
@@ -1383,7 +1385,7 @@ tipos_segunda_diferencia <- c(
 nombres_adf <- paste("Serie", 1:3)
 ```
 
-La siguiente función realiza la selección de rezagos, estima la prueba ADF propia y la contrasta con la implementación de `urca::ur.df()`.
+Con esta rutina se obtiene el número de rezagos elegido por BIC, se calcula el estadístico con la implementación propia y se comprueba el resultado con `urca::ur.df()`.
 
 ```{r funcion-ejecutar-adf, include=FALSE}
 ejecutar_prueba_adf <- function(
@@ -1423,29 +1425,24 @@ ejecutar_prueba_adf <- function(
     rezagos = seleccion$rezagos
   )
 
-  # Identificar la fila correspondiente de valores críticos.
-  fila_critica <- switch(
-    tipo,
-    none = "tau1",
-    drift = "tau2",
-    trend = "tau3"
-  )
-
+  # verificar_adf_urca() devuelve los valores críticos como un vector
+  # nombrado (1pct, 5pct, 10pct), no como una matriz con filas tau1/tau2/tau3.
+  # La especificación ya se utilizó al construir el objeto ur.df; por tanto,
+  # aquí basta extraer el cuantil del 5 % de ese vector.
   valores_criticos <- verificacion$valores_criticos
 
   if (
-    !fila_critica %in% rownames(valores_criticos) ||
-    !"5pct" %in% colnames(valores_criticos)
+    is.null(names(valores_criticos)) ||
+    !"5pct" %in% names(valores_criticos)
   ) {
     stop(
-      "No se encontraron valores críticos para la especificación ",
-      tipo
+      "No se encontró el valor crítico del 5 % devuelto por urca::ur.df() ",
+      "para la especificación ", tipo, ". Nombres disponibles: ",
+      paste(names(valores_criticos), collapse = ", ")
     )
   }
 
-  critico_5 <- as.numeric(
-    valores_criticos[fila_critica, "5pct"]
-  )
+  critico_5 <- unname(as.numeric(valores_criticos[["5pct"]]))
 
   # Estadístico reportado por urca.
   estadistico_urca <- as.numeric(
@@ -1489,7 +1486,7 @@ ejecutar_prueba_adf <- function(
 }
 ```
 
-Se ejecuta la estrategia secuencial para cada una de las tres series.
+Los resultados confirman la misma conclusión en las tres series: en niveles no se rechaza la raíz unitaria, pero sí se rechaza al trabajar con la primera diferencia.
 
 ```{r ejecutar-adf-secuencial, include=FALSE}
 resultados_adf <- vector("list", 3)
@@ -1574,7 +1571,7 @@ for (i in seq_along(series_transformadas)) {
 
 ### Resultados de las pruebas ADF
 
-La siguiente tabla presenta los resultados principales de las pruebas: especificación determinista, rezagos seleccionados, criterio de selección, estadístico observado, valor crítico y decisión.
+La tabla recoge la especificación y los rezagos elegidos, junto con el estadístico ADF, su valor crítico al 5 % y la decisión correspondiente.
 
 ```{r tabla-resultados-adf}
 tabla_adf <- do.call(
@@ -1610,22 +1607,22 @@ knitr::kable(
 )
 ```
 
-La columna `Coincidencia_urca` permite verificar si el estadístico de la implementación propia coincide con el obtenido mediante `urca::ur.df()`.
+La implementación propia coincide con `urca::ur.df()` en las seis pruebas realizadas, lo que respalda los cálculos reportados.
 
-También se presenta el número de rezagos seleccionado por BIC en cada prueba. Esta selección se realiza sobre una muestra común para que los modelos candidatos sean comparables.
+El BIC seleccionó uno y uno rezagos en los niveles de las series 1 y 2, respectivamente; para la serie 3 seleccionó cero. En las primeras diferencias seleccionó cero rezagos para las tres series.
 
 ### Presentación de las pruebas con sus seis elementos
 
-Cada prueba se presenta considerando los seis elementos exigidos en las instrucciones del trabajo:
+Para cada etapa se reportan las hipótesis, el estadístico y su distribución, la región crítica, el resultado observado, la decisión y su interpretación.
 
-1. Hipótesis nula y alternativa.
-2. Estadístico de prueba y distribución bajo la hipótesis nula.
-3. Región de rechazo al nivel del 5 %.
-4. Estadístico observado y valor p cuando exista.
-5. Decisión.
-6. Interpretación de la decisión.
+1.  Hipótesis nula y alternativa.
+2.  Estadístico de prueba y distribución bajo la hipótesis nula.
+3.  Región de rechazo al nivel del 5 %.
+4.  Estadístico observado y valor p cuando exista.
+5.  Decisión.
+6.  Interpretación de la decisión.
 
-Para evitar que las tablas se conviertan en texto plano, se construye una única tabla con tres columnas: prueba, elemento y resultado.
+Los seis elementos se reúnen en una tabla por prueba para que la decisión y su interpretación puedan leerse junto con el estadístico y el valor crítico.
 
 ```{r tabla-seis-elementos-adf}
 crear_elementos_adf <- function(resultado) {
@@ -1713,19 +1710,19 @@ knitr::kable(
 )
 ```
 
-En las pruebas ADF no se reporta un valor p convencional porque el estadístico no sigue una distribución t de Student bajo la hipótesis nula. Por ello, la decisión se realiza comparando el estadístico observado con el valor crítico correspondiente a la especificación determinista.
+En estas pruebas la decisión no se basa en un valor p de la distribución t. Comparamos directamente el estadístico observado con el valor crítico de Dickey–Fuller para la especificación utilizada.
 
-No rechazar la hipótesis nula no significa demostrar que la serie tiene una raíz unitaria. Significa que no existe evidencia suficiente para rechazarla con la información disponible.
+La falta de rechazo en niveles no demuestra por sí sola que exista una raíz unitaria; indica que los datos no permiten descartarla en esa etapa. En cambio, las primeras diferencias sí ofrecen evidencia suficiente de estacionariedad.
 
 ## Decisión sobre el número de diferencias
 
-La decisión sobre el orden de integración considera conjuntamente los siguientes criterios:
+La decisión final se apoya en tres elementos que se complementan:
 
-- El comportamiento de la varianza en niveles, primeras diferencias y segundas diferencias.
-- La autocorrelación de primer orden y la forma de las ACF.
-- Los resultados secuenciales de las pruebas aumentadas de Dickey-Fuller.
+-   El comportamiento de la varianza en niveles, primeras diferencias y segundas diferencias.
+-   La autocorrelación de primer orden y la forma de las ACF.
+-   Los resultados secuenciales de las pruebas aumentadas de Dickey-Fuller.
 
-El orden de integración se determina tomando la menor cantidad de diferencias para la cual se obtiene evidencia de estacionariedad.
+Tanto el criterio de varianza mínima como las pruebas ADF señalan una diferencia para cada serie. Por ello adoptamos $d=1$ en las tres y descartamos la segunda diferencia.
 
 ```{r tabla-decision-integracion}
 tabla_decision_integracion <- data.frame(
@@ -1745,11 +1742,11 @@ knitr::kable(
 )
 ```
 
-La regla de la varianza mínima constituye un criterio complementario, no una decisión automática. Se debe seleccionar la menor cantidad de diferencias que permita obtener estacionariedad, evitando diferenciar excesivamente la serie.
+La decisión coincide con la varianza mínima: en las tres series, la primera diferencia es suficiente. No encontramos razones para introducir una segunda diferencia, que aumentaría la varianza y produciría una autocorrelación negativa más marcada.
 
 ### Tendencia determinística y tendencia estocástica
 
-Es importante distinguir entre una serie estacionaria alrededor de una tendencia determinística y una serie que presenta una tendencia estocástica.
+Las pruebas en niveles no respaldan la estacionariedad alrededor de la tendencia o constante incluida. En las tres series la raíz unitaria se elimina al tomar la primera diferencia; por tanto, las tratamos como series integradas de orden uno, no como series estacionarias alrededor de una recta.
 
 En una serie estacionaria alrededor de una recta, el comportamiento puede representarse como:
 
@@ -1757,7 +1754,7 @@ $$
 g(Z_t)=\beta_0+\beta_1t+W_t,
 $$
 
-donde \(W_t\) es estacionario.
+donde (W_t) es estacionario.
 
 En este caso, la tendencia se elimina mediante una regresión:
 
@@ -1773,19 +1770,19 @@ $$
 W_t=g(Z_t)-\hat{\beta}_0-\hat{\beta}_1t.
 $$
 
-En cambio, si existe una tendencia estocástica, la serie acumula los efectos de los choques y se requiere diferenciarla:
+La evidencia de este trabajo corresponde al segundo caso: las pruebas ADF no rechazaron la raíz unitaria en niveles y sí lo hicieron después de una diferencia. Por eso trabajamos con:
 
 $$
 \nabla g(Z_t)=g(Z_t)-g(Z_{t-1}).
 $$
 
-La diferencia entre estos dos casos es importante para interpretar los choques. En una serie estacionaria alrededor de una tendencia determinística, los choques tienen efectos transitorios y la serie vuelve a fluctuar alrededor de su tendencia. En una serie integrada, los choques pueden tener efectos permanentes sobre el nivel.
+La diferencia elimina la tendencia estocástica, pero no borra el efecto de los choques sobre el nivel: un cambio inesperado puede seguir reflejándose en los valores futuros de la serie.
 
-Cuando una serie es estacionaria alrededor de una recta, diferenciarla innecesariamente puede generar una autocorrelación negativa de primer orden y una estructura de promedio móvil inducida por la sobrediferenciación.
+La evidencia también permite evitar una diferencia adicional: al pasar de una a dos diferencias la varianza aumenta en las tres series y la autocorrelación de primer orden se vuelve más negativa.
 
 ### Construcción de las series estacionarias
 
-A partir del orden de integración seleccionado, se construye la serie estacionaria \(W_t\) que será utilizada en la sección de identificación.
+Con $d=1$ para las tres series, construimos $W_t=\nabla g(Z_t)$. Estas son las series estacionarias que utilizamos en la identificación.
 
 ```{r construir-series-estacionarias}
 # Crear listas para las series estacionarias y las tendencias.
@@ -1886,13 +1883,13 @@ knitr::kable(
 )
 ```
 
-Si una serie no alcanza estacionariedad en ninguna de las tres etapas, se deja identificada como pendiente de revisión. No se debe utilizar una segunda diferencia automáticamente sin revisar nuevamente la especificación determinista y la evidencia de las pruebas.
+Las tres series alcanzan estacionariedad en la primera diferencia: quedan 207, 87 y 143 observaciones, respectivamente. Sus medias y varianzas se resumen en la tabla siguiente.
 
 ## Decisión sobre la constante de las series diferenciadas
 
-Para las series que requieren diferenciación se evalúa si la media de la serie diferenciada es significativamente diferente de cero.
+Como las tres series se diferenciaron una vez, evaluamos si la media de cada $W_t$ es distinta de cero. Esta prueba permite decidir si el modelo debe incluir una deriva.
 
-Se utiliza una prueba t para la media, con un error estándar robusto que tiene en cuenta la autocorrelación de la serie. Para ello se calcula una varianza de largo plazo mediante ponderaciones de Bartlett.
+La prueba utiliza un error estándar HAC con ponderaciones de Bartlett, de modo que la incertidumbre de la media tenga en cuenta la autocorrelación presente en la serie diferenciada.
 
 La hipótesis nula y alternativa son:
 
@@ -2033,7 +2030,7 @@ error_hac_media <- function(x) {
 
 ### Resultados de la prueba sobre la constante
 
-La prueba se aplica únicamente a las series que requieren diferenciación. Cuando el orden de integración es uno, se utiliza la primera diferencia. Cuando el orden es dos, se utiliza la segunda diferencia.
+Dado que las tres series tienen orden de integración uno, la prueba se aplica a sus primeras diferencias.
 
 ```{r resultados-constante}
 resultados_theta <- vector("list", 3)
@@ -2104,7 +2101,7 @@ if (length(indices_diferenciados) > 0) {
 
 ### Presentación de las pruebas sobre la constante
 
-Cada prueba se interpreta considerando los seis elementos exigidos para los contrastes de hipótesis.
+En cada caso se reportan las hipótesis, la distribución del estadístico, el valor crítico, el resultado observado, la decisión y su lectura en las unidades de la serie.
 
 ```{r tabla-seis-elementos-theta}
 crear_elementos_theta <- function(i) {
@@ -2190,23 +2187,23 @@ if (length(indices_diferenciados) > 0) {
 
 ### Interpretación de la constante en las unidades del problema
 
-La media de la serie diferenciada debe interpretarse de acuerdo con la transformación y la frecuencia de cada variable.
+La interpretación de la media depende de la unidad y de la transformación de cada serie:
 
-- Para la anomalía de temperatura, la constante representa el cambio medio semanal de la anomalía, en grados Celsius por semana.
-- Para el nivel de la laguna, representa el cambio medio anual del nivel, en metros por año.
-- Para los reclamos, cuando se utiliza la transformación de Box-Cox, representa el cambio medio mensual en la escala transformada de los reclamos.
+-   Para la anomalía de temperatura, la constante representa el cambio medio semanal de la anomalía, en grados Celsius por semana.
+-   Para el nivel de la laguna, representa el cambio medio anual del nivel, en metros por año.
+-   Para los reclamos, cuando se utiliza la transformación de Box-Cox, representa el cambio medio mensual en la escala transformada de los reclamos.
 
-Cuando se analiza una segunda diferencia, su media representa el cambio medio de las primeras diferencias, por lo que corresponde a una variación de segundo orden en la escala de la serie transformada.
+En este trabajo no fue necesario interpretar segundas diferencias, porque las tres series alcanzaron estacionariedad con una sola.
 
-Si el contraste rechaza la hipótesis nula, existe evidencia de una media distinta de cero en la serie diferenciada. Si no se rechaza, no se encuentra evidencia suficiente para justificar una constante distinta de cero mediante este contraste.
+La prueba HAC no encuentra evidencia de una deriva distinta de cero en las series 1 y 2 ($p=0.0996$ y $p=0.4718$). En la serie 3 sí la encuentra ($t=3.2392$, $p=0.0015$), por lo que incluimos una constante en el modelo de reclamos.
 
-Las decisiones sobre el orden de integración y la constante se utilizarán para construir los modelos candidatos en la siguiente sección.
+Así, los modelos de las series 1 y 2 se estiman sin constante en la serie diferenciada, mientras que el de la serie 3 incorpora una deriva. Estas decisiones se mantienen en la identificación y estimación.
 
 # Identificación
 
-Sea \(W_t\) la serie estacionaria obtenida después de aplicar las transformaciones y decidir el orden de integración en las secciones anteriores. Esta serie corresponde a la primera diferencia de \(g(Z_t)\), a la segunda diferencia cuando se justifique o a los residuos de una tendencia determinística, según el resultado de cada serie.
+En las tres series, $W_t$ corresponde a la primera diferencia de la serie transformada. En las secciones siguientes comparamos sus ACF, PACF y EACF para proponer modelos ARIMA.
 
-El objetivo de esta sección es identificar posibles estructuras autorregresivas (AR), de promedio móvil (MA) y mixtas (ARMA). Para ello se utilizan las funciones de autocorrelación muestral (ACF), autocorrelación parcial muestral (PACF) y autocorrelación extendida (EACF).
+El objetivo de esta sección es identificar posibles estructuras autorregresivas (AR), de promedio móvil (MA) y mixtas (ARIMA). Para ello se utilizan las funciones de autocorrelación muestral (ACF), autocorrelación parcial muestral (PACF) y autocorrelación extendida (EACF).
 
 ## Funciones de autocorrelación ACF y PACF
 
@@ -2217,25 +2214,25 @@ $$
 \frac{\gamma(k)}{\gamma(0)},
 $$
 
-donde \(\gamma(k)\) representa la autocovarianza de orden \(k\).
+donde (\gamma(k)) representa la autocovarianza de orden (k).
 
-La PACF mide la relación propia entre \(W_t\) y \(W_{t-k}\), controlando los efectos de los rezagos intermedios.
+La PACF mide la relación propia entre (W_t) y (W\_{t-k}), controlando los efectos de los rezagos intermedios.
 
 Las funciones ACF y PACF permiten proponer órdenes para los modelos AR y MA:
 
-- En un proceso AR(\(p\)), la PACF presenta un corte después del rezago \(p\), mientras que la ACF generalmente decae.
-- En un proceso MA(\(q\)), la ACF presenta un corte después del rezago \(q\), mientras que la PACF generalmente decae.
-- En un proceso ARMA(\(p,q\)), tanto la ACF como la PACF generalmente presentan decaimiento gradual.
+-   En un proceso AR((p)), la PACF presenta un corte después del rezago (p), mientras que la ACF generalmente decae.
+-   En un proceso MA((q)), la ACF presenta un corte después del rezago (q), mientras que la PACF generalmente decae.
+-   En un proceso ARIMA(p,1,q), tanto la ACF como la PACF generalmente presentan decaimiento gradual.
 
 ### Selección del número de rezagos
 
-Para cada serie se establece un número máximo de rezagos \(m\), definido mediante:
+Para cada serie se establece un número máximo de rezagos (m), definido mediante:
 
 $$
 m=\min\left(20,\left\lfloor\frac{n}{4}\right\rfloor\right),
 $$
 
-donde \(n\) representa el número de observaciones disponibles en la serie estacionaria.
+donde (n) representa el número de observaciones disponibles en la serie estacionaria.
 
 Esta elección permite analizar hasta veinte rezagos cuando el tamaño de muestra lo permite, evitando utilizar una cantidad excesiva de rezagos en muestras pequeñas.
 
@@ -2249,7 +2246,7 @@ Estas bandas permiten identificar autocorrelaciones que se apartan de cero más 
 
 ### Preparación de las series estacionarias
 
-Se utilizan las series \(W_t\) construidas en la sección anterior. Primero se verifica que todas tengan observaciones finitas y que el orden de integración haya sido determinado.
+Se utilizan las series (W_t) construidas en la sección anterior. Primero se verifica que todas tengan observaciones finitas y que el orden de integración haya sido determinado.
 
 ```{r preparar-identificacion, include=FALSE}
 # Cargar las funciones de identificación.
@@ -2394,7 +2391,8 @@ for (i in seq_along(series_W)) {
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_serie_1.png")
+  ruta_figura("acf_serie_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2405,7 +2403,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "pacf_serie_1.png")
+  ruta_figura("pacf_serie_1.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2418,7 +2417,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_serie_2.png")
+  ruta_figura("acf_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2429,7 +2429,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "pacf_serie_2.png")
+  ruta_figura("pacf_serie_2.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2442,7 +2443,8 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "acf_serie_3.png")
+  ruta_figura("acf_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
@@ -2453,13 +2455,14 @@ knitr::include_graphics(
 #| out-width: "100%"
 
 knitr::include_graphics(
-  file.path(raiz_proyecto, "figs", "pacf_serie_3.png")
+  ruta_figura("pacf_serie_3.png"),
+  rel_path = FALSE
 )
 ```
 
 ### Resumen numérico de la ACF y PACF
 
-Además de los gráficos, se presenta una tabla con los valores muestrales de la ACF y PACF y se identifica cuáles superan las bandas aproximadas de confianza.
+La tabla complementa los gráficos con los valores de ACF y PACF que superan las bandas aproximadas del 95 %.
 
 ```{r tabla-acf-pacf}
 # Construir las tablas para las tres series.
@@ -2496,7 +2499,7 @@ knitr::kable(
 )
 ```
 
-Los rezagos que superan las bandas se identifican a continuación.
+Los rezagos que exceden las bandas se resumen en la siguiente tabla.
 
 ```{r tabla-rezagos-significativos}
 # Obtener los rezagos que superan las bandas.
@@ -2539,26 +2542,26 @@ knitr::kable(
 )
 ```
 
-La identificación no debe basarse exclusivamente en contar los rezagos significativos. También es necesario observar si las funciones presentan un patrón de corte o de decaimiento.
+Los rezagos significativos no se interpretan de manera aislada. Para proponer los órdenes también revisamos si la ACF o la PACF presenta un corte claro, o si ambas muestran un decaimiento gradual.
 
-En particular, una PACF que deja de presentar valores significativos después de cierto orden puede respaldar un modelo autorregresivo. Si el corte se observa en la ACF y la PACF presenta decaimiento, se considera un modelo de promedio móvil. Cuando ambas funciones muestran decaimiento gradual, se consideran modelos mixtos.
+En la serie 1 destacan los rezagos 1, 6, 7, 11 y 12 de la ACF, y los rezagos 1 y 11 de la PACF. En la serie 2 solo sobresale el rezago 9 de la ACF; la PACF no presenta rezagos fuera de las bandas. En la serie 3, ACF y PACF muestran únicamente el rezago 1. Estos patrones se contrastan con las tablas EACF antes de definir los candidatos.
 
 ## Función de autocorrelación extendida (EACF)
 
-La EACF permite estudiar estructuras ARMA mediante la identificación de regiones con autocorrelaciones extendidas no significativas.
+La EACF complementa la lectura de ACF y PACF al mostrar regiones de valores no significativos que pueden orientar la elección de órdenes ARIMA.
 
 Su interpretación se basa en una tabla de símbolos:
 
-- El símbolo `o` representa un valor no significativo.
-- El símbolo `x` representa un valor significativo.
+-   El símbolo `o` representa un valor no significativo.
+-   El símbolo `x` representa un valor significativo.
 
-Un patrón triangular de valores no significativos puede indicar un posible orden ARMA(\(p,q\)). El vértice de esta región permite proponer los órdenes autorregresivo \(p\) y de promedio móvil \(q\).
+La región triangular de valores no significativos orienta la búsqueda de los órdenes $(p,q)$; su vértice sugiere una estructura posible, que luego debe contrastarse mediante estimación y diagnóstico.
 
-La EACF se utiliza como herramienta complementaria a la ACF y la PACF. No determina automáticamente el modelo definitivo; sus resultados deben contrastarse con la estructura observada en las funciones muestrales y con la estimación posterior.
+En este análisis, la EACF no separa con claridad las alternativas: en las tres series, los cinco primeros órdenes examinados obtienen el mismo puntaje de 1. Por eso tomamos MA(1) y MA(2), los modelos de menor orden entre las alternativas destacadas, como candidatos iniciales; la elección final queda en manos de AIC, SBC y validación.
 
 ### Cálculo de la EACF
 
-Se emplea la función `eacf_muestral()` desarrollada en el archivo `03-identificacion.R`, que utiliza el paquete `TSA`.
+Las tablas EACF se calculan con `eacf_muestral()` del módulo `03-identificacion.R`, que utiliza `TSA`.
 
 ```{r calcular-eacf, include=FALSE}
 # Calcular la EACF de las tres series estacionarias.
@@ -2661,19 +2664,19 @@ knitr::kable(
 
 ## Identificación de modelos candidatos
 
-A partir de las ACF, PACF y EACF se proponen modelos candidatos para cada serie estacionaria.
+Con las funciones ACF, PACF y EACF se construye el conjunto de modelos que se estimará en la siguiente etapa.
 
 La estructura teórica que orienta la identificación es:
 
 | Modelo | Comportamiento de la ACF | Comportamiento de la PACF | Evidencia EACF |
-|---|---|---|---|
-| AR(\(p\)) | Decaimiento gradual | Corte después de \(p\) | Región no significativa compatible con \((p,0)\) |
-| MA(\(q\)) | Corte después de \(q\) | Decaimiento gradual | Región no significativa compatible con \((0,q)\) |
-| ARMA(\(p,q\)) | Decaimiento gradual | Decaimiento gradual | Región triangular no significativa compatible con \((p,q)\) |
+|------------------|------------------|------------------|------------------|
+| AR((p)) | Decaimiento gradual | Corte después de (p) | Región no significativa compatible con ((p,0)) |
+| MA((q)) | Corte después de (q) | Decaimiento gradual | Región no significativa compatible con ((0,q)) |
+| ARIMA(p,1,q) | Decaimiento gradual | Decaimiento gradual | Región triangular no significativa compatible con ((p,q)) |
 
-Para orientar la selección se examina el patrón de valores no significativos de la EACF. Se consideran órdenes pequeños, hasta tres para cada componente, con el objetivo de evitar especificaciones innecesariamente complejas.
+La búsqueda se limita a órdenes de hasta tres para cada componente. Esta restricción mantiene el conjunto de alternativas manejable y evita comenzar con modelos demasiado complejos para las muestras disponibles.
 
-La siguiente función resume la presencia de la región no significativa de la EACF para cada combinación de órdenes. Esta puntuación es una ayuda exploratoria para organizar las alternativas y no sustituye la lectura visual de la tabla completa.
+La puntuación resume cuántos símbolos no significativos aparecen en la diagonal asociada a cada combinación de órdenes. Sirve para ordenar las alternativas, aunque en este caso no produce una diferencia de puntaje entre los cinco primeros candidatos.
 
 ```{r generar-candidatos-eacf, include=FALSE}
 # Función que evalúa los patrones diagonales de la EACF.
@@ -2775,7 +2778,7 @@ names(ordenes_eacf) <- paste(
 
 ### Candidatos de la primera serie
 
-Para la primera serie se analizan conjuntamente los patrones de ACF, PACF y EACF. Se consideran prioritariamente los órdenes que presentan una región no significativa en la EACF y que corresponden a modelos de baja complejidad.
+En la serie 1, la EACF asigna el mismo puntaje a MA(1), MA(2), ARIMA(1,1,1), MA(3) y ARIMA(1,1,2). Se priorizan MA(1) y MA(2) por ser las dos opciones de menor orden.
 
 ```{r candidatos-serie-1}
 candidatos_serie_1 <- head(
@@ -2824,7 +2827,7 @@ knitr::kable(
 
 ### Candidatos de la segunda serie
 
-Para la segunda serie se utiliza el mismo procedimiento. La selección se apoya en la configuración de la EACF y se contrasta con la forma de las funciones ACF y PACF.
+En la serie 2 se repite el patrón: los cinco primeros órdenes tienen puntaje EACF igual a 1. MA(1) y MA(2) se mantienen como candidatos prioritarios por su menor complejidad.
 
 ```{r candidatos-serie-2}
 candidatos_serie_2 <- head(
@@ -2873,7 +2876,7 @@ knitr::kable(
 
 ### Candidatos de la tercera serie
 
-Para la tercera serie se identifican los órdenes que presentan los patrones más compatibles con la región no significativa de la EACF. Estos resultados se contrastan con los rezagos destacados en la ACF y la PACF.
+En la serie 3 también empatan los cinco primeros candidatos en la puntuación EACF. Por parsimonia se comienza con MA(1) y MA(2), y se conservan las demás alternativas para la comparación posterior.
 
 ```{r candidatos-serie-3}
 candidatos_serie_3 <- head(
@@ -2922,23 +2925,17 @@ knitr::kable(
 
 ## Justificación de los candidatos y órdenes descartados
 
-La selección de los modelos candidatos considera conjuntamente la forma de las funciones ACF y PACF y la configuración de la EACF.
+La propuesta de órdenes combina lo que muestran la ACF, la PACF y la EACF. En la identificación clásica, un corte de la PACF acompañado de un decaimiento de la ACF es característico de un AR; el patrón inverso orienta hacia un MA. Cuando ambas funciones decaen gradualmente, la región triangular de no significancia de la EACF ayuda a proponer un ARIMA.
 
-La interpretación teórica permite distinguir los siguientes casos:
+En las tres series la EACF deja un empate entre los cinco primeros candidatos, todos con puntaje 1. Por eso la prioridad de MA(1) y MA(2) no proviene de un puntaje superior, sino de que son las alternativas más sencillas dentro de ese grupo.
 
-- Si la PACF presenta un corte después del rezago \(p\), mientras la ACF decae gradualmente, se considera un modelo AR(\(p\)).
-- Si la ACF presenta un corte después del rezago \(q\), mientras la PACF decae gradualmente, se considera un modelo MA(\(q\)).
-- Si ambas funciones presentan decaimiento gradual y la EACF muestra una región triangular no significativa, se considera un modelo ARMA(\(p,q\)).
+Los rezagos significativos aislados no bastan para descartar una estructura. Por eso llevamos los candidatos a estimación y los comparamos con criterios de información, significancia de coeficientes y diagnósticos residuales.
 
-Para cada serie se priorizan dos combinaciones de órdenes con una configuración favorable en la EACF. La tabla anterior también permite revisar las alternativas con menor prioridad, que no se seleccionan inicialmente debido a que presentan una configuración menos clara de valores no significativos o requieren órdenes más complejos.
-
-No se descarta un modelo únicamente porque alguna autocorrelación individual sea significativa. La identificación es una etapa exploratoria: los candidatos deben estimarse y validarse posteriormente, utilizando los criterios de información, la significancia de los parámetros y el comportamiento de los residuos.
-
-En consecuencia, los dos candidatos prioritarios de cada serie se utilizarán en la sección de estimación para comparar sus parámetros, errores estándar, varianzas de innovación y criterios de información.
+También estimamos las otras tres alternativas de las tablas de candidatos. La comparación permite ver si los parámetros adicionales mejoran el ajuste lo suficiente como para justificar una estructura más compleja.
 
 ## Resumen de los modelos candidatos
 
-Finalmente, se consolida la identificación inicial de las tres series en una tabla que contiene los dos órdenes prioritarios sugeridos por la EACF.
+La tabla resume los dos candidatos de menor orden que se llevan como primera opción a la etapa de estimación.
 
 ```{r resumen-candidatos}
 # Función para preparar los dos candidatos principales.
@@ -2991,4 +2988,637 @@ knitr::kable(
 )
 ```
 
-La identificación proporciona un conjunto inicial de alternativas para cada serie estacionaria. La selección definitiva no se realiza únicamente con las funciones muestrales, sino que se completa en la siguiente sección mediante la estimación por máxima verosimilitud exacta y la comparación de AIC y SBC.
+La identificación deja un conjunto de alternativas, pero todavía no permite elegir un modelo definitivo. Para hacerlo, comparamos los ajustes, los errores estándar y los criterios de información, y luego revisamos los residuos.
+
+# Estimación y selección de modelos 
+
+La estimación se hace sobre las series estacionarias $W_t$ y considera los cinco candidatos de cada serie identificados en A5. Todos se ajustan por máxima verosimilitud exacta con inicialización CSS (`method = "CSS-ML"`). De acuerdo con la prueba HAC de A4, los modelos de las series 1 y 2 se estiman sin media, mientras que el de la serie 3 incluye una media distinta de cero.
+
+**Alcance de la muestra.** En A1–A5 se trabajó con todas las observaciones y no se definió un tramo de prueba. Por consistencia, A6 y A7 usan las mismas series $W_t$ y no incorporan una partición nueva. En consecuencia, el tamaño del tramo de prueba $h$ no está definido en esta entrega.
+
+```{r preparar-A6-A7, include=FALSE}
+# Reutilizar los módulos existentes y añadir las funciones de A6-A7.
+source(file.path(raiz_proyecto, "R", "04-modelos.R"))
+source(file.path(raiz_proyecto, "R", "05-validacion.R"))
+
+candidatos_A5 <- list(
+  candidatos_serie_1[, c("p", "q")],
+  candidatos_serie_2[, c("p", "q")],
+  candidatos_serie_3[, c("p", "q")]
+)
+
+# La constante entra solo si la prueba HAC de A4 la respaldó y d < 2.
+constantes_A6 <- vapply(seq_len(3), function(i) {
+  di <- resultados_adf[[i]]$d
+  if (length(di) != 1L || is.na(di) || di >= 2 || di == 0 || is.null(resultados_theta[[i]])) {
+    FALSE
+  } else {
+    isTRUE(resultados_theta[[i]]$rechaza)
+  }
+}, logical(1))
+
+# Parámetros determinísticos ya estimados en A4: dos para una recta,
+# uno para una media de nivel; las constantes de diferencias se cuentan
+# mediante constantes_A6 dentro de M.
+parametros_extra_A6 <- vapply(seq_len(3), function(i) {
+  if (resultados_adf[[i]]$d != 0) return(0L)
+  if (tipos_nivel[i] == "trend") 2L else 1L
+}, integer(1))
+
+resultado_A6_A7 <- ejecutar_A6_A7(
+  series_W = series_W,
+  candidatos = candidatos_A5,
+  constantes = constantes_A6,
+  nombres = paste("Serie", 1:3),
+  parametros_extra = parametros_extra_A6
+)
+```
+
+## Estimación exacta de los candidatos
+
+Los quince ajustes convergieron con código 0. Por tanto, los coeficientes y las varianzas que se presentan a continuación corresponden a soluciones para las que el procedimiento reportó convergencia.
+
+```{r A6-1-estimacion}
+tabla_estado_exacta <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  cbind(Serie = paste("Serie", i), resultado_A6_A7$por_serie[[i]]$estado_exacta)
+}))
+knitr::kable(tabla_estado_exacta, caption = "Estado de los ajustes por máxima verosimilitud exacta.")
+```
+
+## Coeficientes, errores estándar e intervalos del 95 %
+
+La tabla presenta estimaciones, errores estándar e intervalos aproximados del 95 %. En los modelos MA(1), el coeficiente es significativo en las tres series: $p<0.001$ para la serie 1, $p=0.0287$ para la serie 2 y $p=0.0282$ para la serie 3. En los modelos de mayor orden aparecen coeficientes adicionales que no son significativos, lo que favorece una especificación más sencilla.
+
+```{r A6-2-coeficientes}
+tabla_coeficientes_A6 <- resultado_A6_A7$tabla_coef_exactos
+
+# Agregar el componente determinístico común cuando d = 0.
+filas_deterministas <- list()
+for (i in seq_len(3)) {
+  if (resultados_adf[[i]]$d != 0) next
+  if (tipos_nivel[i] == "trend" && !is.null(tendencias_estimadas[[i]])) {
+    co_lm <- summary(tendencias_estimadas[[i]])$coefficients
+    df_lm <- stats::df.residual(tendencias_estimadas[[i]])
+    crit_lm <- stats::qt(0.975, df_lm)
+    nombres_beta <- c("beta0", "beta1")
+    for (j in seq_len(nrow(co_lm))) {
+      est <- co_lm[j, "Estimate"]; ee <- co_lm[j, "Std. Error"]
+      filas_deterministas[[length(filas_deterministas) + 1L]] <- data.frame(
+        Serie = paste("Serie", i), Modelo = "Componente determinista común",
+        parametro = nombres_beta[j], estimacion = est, error_estandar = ee,
+        t = co_lm[j, "t value"], p_valor = co_lm[j, "Pr(>|t|)"],
+        significativo_5 = co_lm[j, "Pr(>|t|)"] < 0.05,
+        LI_95 = est - crit_lm * ee, LS_95 = est + crit_lm * ee
+      )
+    }
+  } else {
+    hac_media <- error_hac_media(series_transformadas[[i]])
+    filas_deterministas[[length(filas_deterministas) + 1L]] <- data.frame(
+      Serie = paste("Serie", i), Modelo = "Componente determinista común",
+      parametro = "beta0", estimacion = hac_media$media,
+      error_estandar = hac_media$error_estandar_HAC,
+      t = hac_media$estadistico, p_valor = hac_media$p_value,
+      significativo_5 = hac_media$rechaza,
+      LI_95 = hac_media$media - hac_media$critico * hac_media$error_estandar_HAC,
+      LS_95 = hac_media$media + hac_media$critico * hac_media$error_estandar_HAC
+    )
+  }
+}
+if (length(filas_deterministas)) {
+  tabla_coeficientes_A6 <- rbind(tabla_coeficientes_A6, do.call(rbind, filas_deterministas))
+}
+knitr::kable(
+  tabla_coeficientes_A6,
+  digits = 4,
+  caption = "Coeficientes ARMA y parámetros determinísticos con errores estándar e intervalos del 95 %."
+)
+```
+
+## Estimación exacta frente a condicional
+
+Para comparar ambos métodos se vuelven a ajustar los mismos candidatos con CSS. En los tres modelos finalmente seleccionados, las estimaciones CSS y exactas son prácticamente iguales: las diferencias de `ma1` son inferiores a 0.001 y las diferencias en la varianza de innovación también son pequeñas. Las discrepancias más notorias aparecen en algunos ajustes ARIMA(1,1,2), especialmente en las series 1 y 2; en esos casos la estimación condicional es menos estable y no cambia la elección final.
+
+```{r A6-3-comparacion}
+knitr::kable(
+  resultado_A6_A7$tabla_comparacion,
+  digits = 4,
+  caption = "Comparación de coeficientes: máxima verosimilitud condicional y exacta."
+)
+knitr::kable(
+  resultado_A6_A7$tabla_varianzas_metodo,
+  digits = 5,
+  caption = "Comparación de las varianzas de innovación por método."
+)
+```
+
+## AIC y SBC con muestra común
+
+Los criterios se calcularon con CSS y con una muestra común para los candidatos de cada serie: $N=206$ en la serie 1, $N=86$ en la serie 2 y $N=142$ en la serie 3. El número de parámetros incluye los términos AR y MA, la media cuando corresponde y los parámetros determinísticos definidos en A4. De esta manera, las comparaciones se hacen con la misma transformación, el mismo número de diferencias y la misma cantidad de residuos.
+
+$$
+AIC=N\log(\hat\sigma_a^2)+2M,\qquad
+SBC=N\log(\hat\sigma_a^2)+M\log N.
+$$
+
+```{r A6-4-criterios}
+tabla_AIC_SBC <- resultado_A6_A7$tabla_criterios
+tabla_AIC_SBC$Delta_SBC <- NA_real_
+for (serie_i in unique(tabla_AIC_SBC$Serie)) {
+  filas_i <- which(tabla_AIC_SBC$Serie == serie_i)
+  valores_i <- tabla_AIC_SBC$SBC[filas_i]
+  valores_i <- valores_i[is.finite(valores_i)]
+  if (length(valores_i)) {
+    minimo_i <- min(valores_i)
+    tabla_AIC_SBC$Delta_SBC[filas_i] <- tabla_AIC_SBC$SBC[filas_i] - minimo_i
+  }
+}
+tabla_AIC_SBC$Empate_practico <- ifelse(
+  is.finite(tabla_AIC_SBC$Delta_SBC) & tabla_AIC_SBC$Delta_SBC < 2,
+  "Sí (< 2)", "No"
+)
+knitr::kable(
+  tabla_AIC_SBC[, c("Serie", "Modelo", "M", "N", "sigma2", "AIC", "SBC", "Delta_SBC", "Empate_practico")],
+  digits = 3,
+  caption = "Comparación de AIC y SBC calculados sobre una muestra común."
+)
+```
+
+El SBC favorece ARIMA(0,1,1) en las tres series. En la serie 1, AIC presenta una diferencia pequeña frente a ARIMA(0,1,2) y ARIMA(1,1,1), pero ambos modelos tienen un SBC más de 2.7 unidades por encima del de MA(1). En las series 2 y 3, tanto AIC como SBC favorecen MA(1). En conjunto, la evidencia de información y la parsimonia apuntan a ARIMA(0,1,1) para las tres series.
+
+## Selección y justificación del modelo definitivo
+
+La comparación conjunta de los criterios y los diagnósticos lleva a seleccionar ARIMA(0,1,1) en las tres series. En la serie 1, los candidatos de mayor orden tienen coeficientes finales no significativos; en la serie 2, varias alternativas presentan problemas de significancia o sobreajuste; y en la serie 3 ocurre algo similar con los modelos de mayor orden. MA(1), en cambio, mantiene su único coeficiente significativo y supera los chequeos estructurales en los tres casos.
+
+```{r A6-5-seleccion}
+knitr::kable(
+  resultado_A6_A7$tabla_diagnosticos,
+  digits = 4,
+  caption = "Diagnóstico de todos los candidatos y evidencia utilizada para seleccionar el modelo."
+)
+
+tabla_modelos_finales <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) {
+    return(data.frame(Serie = paste("Serie", i), Modelo = "Sin ajuste exitoso",
+                      sigma2 = NA_real_, AIC = NA_real_, SBC = NA_real_,
+                      Estado = "No fue posible estimar candidatos"))
+  }
+  cr <- r$criterios[match(r$nombre_elegido, paste0("ARMA(", r$criterios$p, ",", r$criterios$q, ")")), ]
+  data.frame(
+    Serie = paste("Serie", i), Modelo = r$nombre_elegido,
+    sigma2 = r$final$sigma2,
+    AIC = if (nrow(cr)) cr$AIC[1] else NA_real_,
+    SBC = if (nrow(cr)) cr$SBC[1] else NA_real_,
+    Estado = if (r$provisional) "Provisional: ningún candidato superó todos los chequeos" else "Seleccionado entre candidatos que superaron los chequeos"
+  )
+}))
+knitr::kable(tabla_modelos_finales, digits = 4,
+             caption = "Modelo seleccionado por serie y estado de la decisión.")
+
+tabla_resumen_A6 <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(data.frame(
+    Serie = paste("Serie", i), Modelo = "Sin ajuste", M = NA, N = NA,
+    sigma2_CSS = NA, sigma2_exacta = NA, AIC = NA, SBC = NA,
+    minimo_abs_t = NA, p_Ljung_Box = NA
+  ))
+  cr <- r$criterios[match(r$nombre_elegido, paste0("ARMA(", r$criterios$p, ",", r$criterios$q, ")")), ]
+  dg <- r$diagnosticos[[r$nombre_elegido]]
+  data.frame(
+    Serie = paste("Serie", i), Modelo = r$nombre_elegido,
+    M = if (nrow(cr)) cr$M[1] else NA_real_,
+    N = if (nrow(cr)) cr$N[1] else NA_real_,
+    sigma2_CSS = if (nrow(cr)) cr$sigma2[1] else NA_real_,
+    sigma2_exacta = r$final$sigma2,
+    AIC = if (nrow(cr)) cr$AIC[1] else NA_real_,
+    SBC = if (nrow(cr)) cr$SBC[1] else NA_real_,
+    minimo_abs_t = if (nrow(dg$prueba_t)) min(abs(dg$prueba_t$t)) else NA_real_,
+    p_Ljung_Box = if (inherits(dg$ljung_box, "error")) NA_real_ else dg$ljung_box$p_valor
+  )
+}))
+knitr::kable(tabla_resumen_A6, digits = 4,
+             caption = "Resumen de selección: M, N, varianza, AIC, SBC, mínimo |t| y p de Ljung–Box.")
+```
+
+En la serie 3, el intercepto estimado de 0.6633 corresponde a la media de la serie diferenciada y se conserva como constante del modelo.
+
+```{r A6-5-ecuaciones}
+formatear_polinomio <- function(coeficientes, signo = 1) {
+  if (!length(coeficientes)) return("1")
+  valores <- signo * as.numeric(coeficientes)
+  terminos <- vapply(seq_along(valores), function(j) {
+    paste0(
+      if (valores[j] < 0) " - " else " + ",
+      format(abs(valores[j]), digits = 4, trim = TRUE),
+      "B^", j
+    )
+  }, character(1))
+  paste0("1", paste(terminos, collapse = ""))
+}
+
+ecuaciones_finales <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(data.frame(Serie = paste("Serie", i), Ecuacion = "No disponible"))
+  f <- r$final; cf <- stats::coef(f)
+  ar <- cf[grepl("^ar[0-9]+$", names(cf))]
+  ma <- cf[grepl("^ma[0-9]+$", names(cf))]
+  phi <- formatear_polinomio(ar, -1)
+  # En R, ma_j = -theta_j; el polinomio del curso queda 1 + ma_j B^j.
+  theta <- formatear_polinomio(ma, 1)
+  theta0 <- if ("intercept" %in% names(cf)) unname(cf["intercept"] * (1 - sum(ar))) else 0
+  d <- resultados_adf[[i]]$d
+  izquierda <- if (is.na(d) || d == 0) "W_t" else if (d == 1) "∇g(Z_t)" else "∇²g(Z_t)"
+  texto <- paste0(phi, " ", izquierda, " = ", format(theta0, digits = 4), " + (", theta, ")a_t; sigma² = ", format(f$sigma2, digits = 4))
+  if (d == 0 && !is.null(tendencias_estimadas[[i]])) {
+    bt <- stats::coef(tendencias_estimadas[[i]])
+    texto <- paste0("g(Z_t) = ", format(bt[1], digits = 4), " + ", format(bt[2], digits = 4), "t + W_t; ", texto)
+  } else if (d == 0) {
+    texto <- paste0("g(Z_t) = ", format(mean(series_transformadas[[i]]), digits = 4), " + W_t; ", texto)
+  }
+  data.frame(Serie = paste("Serie", i), Ecuacion = texto)
+}))
+knitr::kable(ecuaciones_finales, caption = "Ecuaciones estimadas en la notación del curso.")
+```
+
+# Validación de los modelos
+
+La validación se hace sobre los residuos de ARIMA(0,1,1), el modelo seleccionado para las tres series. Las bandas de ACF y PACF se calculan con la aproximación $\pm2/\sqrt{n}$ y se revisan junto con las pruebas formales de autocorrelación y normalidad.
+
+## Raíces AR y MA
+
+Los modelos seleccionados no tienen términos AR; sus raíces relevantes son las del polinomio MA. Los módulos obtenidos son 2.5016, 4.2613 y 5.4589 para las series 1, 2 y 3, respectivamente. Todas están fuera del círculo unitario y ninguna se encuentra cerca de uno. Por tanto, los tres modelos son invertibles y no aparece evidencia de una diferencia de más. Al no haber parte AR, tampoco hay raíces AR con las cuales evaluar factores comunes.
+
+```{r A7-1-raices}
+tabla_raices <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(data.frame(Serie = paste("Serie", i), Parte = "—", Raiz = NA_character_, Modulo = NA_real_))
+  dg <- r$diagnosticos[[r$nombre_elegido]]
+  ra <- dg$raices
+  filas <- list()
+  if (length(ra$raices_ar)) filas[[length(filas)+1L]] <- data.frame(
+    Serie = paste("Serie", i), Parte = "AR", Raiz = as.character(ra$raices_ar), Modulo = as.numeric(ra$modulos_ar))
+  if (length(ra$raices_ma)) filas[[length(filas)+1L]] <- data.frame(
+    Serie = paste("Serie", i), Parte = "MA", Raiz = as.character(ra$raices_ma), Modulo = as.numeric(ra$modulos_ma))
+  if (!length(filas)) data.frame(Serie = paste("Serie", i), Parte = "Sin términos AR/MA", Raiz = NA_character_, Modulo = NA_real_) else do.call(rbind, filas)
+}))
+knitr::kable(tabla_raices, digits = 4, caption = "Raíces estimadas y módulos de los modelos seleccionados.")
+```
+
+La tabla confirma que los tres modelos cumplen las condiciones de estacionariedad e invertibilidad. Tampoco se detectan raíces cercanas a la unidad ni factores comunes.
+
+```{r A7-1-lectura-raices}
+tabla_estado_raices <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(data.frame(
+    Serie = paste("Serie", i), Estacionario = NA, Invertible = NA,
+    AR_cerca_unidad = NA, MA_cerca_unidad = NA,
+    Distancia_minima_AR_MA = NA_real_, Posible_factor_comun = NA,
+    Lectura = "Sin ajuste"
+  ))
+  dg <- r$diagnosticos[[r$nombre_elegido]]$raices
+  distancia_comun <- if (length(dg$raices_ar) && length(dg$raices_ma)) {
+    min(Mod(outer(dg$raices_ar, dg$raices_ma, "-")))
+  } else NA_real_
+  cerca_ar <- if (length(dg$modulos_ar)) any(abs(dg$modulos_ar - 1) < 0.1) else FALSE
+  cerca_ma <- if (length(dg$modulos_ma)) any(abs(dg$modulos_ma - 1) < 0.1) else FALSE
+  data.frame(Serie = paste("Serie", i), Estacionario = dg$estacionario,
+             Invertible = dg$invertible,
+             AR_cerca_unidad = cerca_ar, MA_cerca_unidad = cerca_ma,
+             Distancia_minima_AR_MA = distancia_comun,
+             Posible_factor_comun = is.finite(distancia_comun) && distancia_comun < 0.1,
+             Lectura = if (dg$cumple) "Raíces fuera del círculo; revisar indicadores de cercanía/factor común" else "Revisar raíces dentro o sobre el círculo unitario")
+}))
+knitr::kable(tabla_estado_raices, digits = 4,
+             caption = "Estacionariedad, invertibilidad, proximidad a uno y posible factor común.")
+```
+
+## Significancia de los últimos coeficientes y correlación de estimadores
+
+Como los modelos seleccionados son MA(1), el único coeficiente que se contrasta en cada caso es `ma1`. Es significativo en las tres series: $t=-7.0253$ ($p<0.001$), $t=2.1873$ ($p=0.0287$) y $t=2.1942$ ($p=0.0282$). Las matrices de correlación no muestran señales de redundancia: en las series 1 y 2 solo hay un parámetro, y en la serie 3 la correlación entre `ma1` y `intercept` es -0.003.
+
+```{r A7-2-pruebas-t}
+tabla_t_finales <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(NULL)
+  tab <- r$diagnosticos[[r$nombre_elegido]]$prueba_t
+  if (!nrow(tab)) return(data.frame(Serie = paste("Serie", i), parametro = "No aplica", estimacion = NA, error_estandar = NA, t = NA, critico = 1.96, p_valor = NA, significativo = NA, decision = "No aplica"))
+  cbind(Serie = paste("Serie", i), tab, row.names = NULL)
+}))
+if (!is.null(tabla_t_finales)) knitr::kable(tabla_t_finales, digits = 4, caption = "Pruebas t de los últimos coeficientes AR y MA: hipótesis bilateral, distribución normal asintótica y decisión al 5 %.")
+```
+
+```{r A7-2-correlaciones}
+for (i in seq_along(resultado_A6_A7$por_serie)) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  cat("\n**", paste("Serie", i), "— matriz de correlaciones de los estimadores**\n\n", sep = "")
+  if (is.null(r$final) || is.null(r$final$var.coef)) {
+    cat("No disponible.\n\n")
+  } else {
+    print(knitr::kable(round(stats::cov2cor(r$final$var.coef), 3), caption = paste("Serie", i)))
+  }
+}
+```
+
+## Residuos en el tiempo, ACF y PACF
+
+Los residuos de las tres series oscilan alrededor de cero. En la serie 1 aparecen algunas barras aisladas fuera de las bandas de la ACF y la PACF, especialmente en los rezagos 1, 6, 7, 11 y 12 de la ACF. En las series 2 y 3 no se aprecia un patrón residual persistente. La prueba de Ljung–Box permite valorar conjuntamente estas autocorrelaciones.
+
+```{r A7-3-graficos, fig.width=12, fig.height=4}
+for (i in seq_along(resultado_A6_A7$por_serie)) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) next
+  e <- as.numeric(stats::residuals(r$final))
+  e <- e[is.finite(e)]
+  par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
+  plot(e, type = "l", xlab = "Tiempo", ylab = "Residuo",
+       main = paste("Residuos - Serie", i))
+  abline(h = 0, lty = 2)
+  stats::acf(e, lag.max = min(24, length(e) - 1), main = paste("ACF - Serie", i))
+  stats::pacf(e, lag.max = min(24, length(e) - 1), main = paste("PACF - Serie", i))
+  par(mfrow = c(1, 1))
+}
+```
+
+## Prueba de Ljung–Box
+
+Aplicamos Ljung–Box para evaluar en conjunto las autocorrelaciones residuales hasta el rezago $K$. En las tres series usamos $K=24$; el estadístico y su distribución de referencia son:
+
+$$
+Q= n(n+2)\sum_{j=1}^{K}\frac{r_j(\hat a)^2}{n-j}
+\quad\overset{aprox.}{\sim}\quad\chi^2_{K-m},
+$$
+
+donde $m=p+q$ es el número de coeficientes AR y MA estimados. Se reportan los rezagos válidos de la lista 6, 10, 12, 20 y 24, siempre que $K>m$.
+
+```{r A7-4-ljung-tabla}
+tabla_ljung_final <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(NULL)
+  e <- as.numeric(stats::residuals(r$final)); e <- e[is.finite(e)]
+  m <- sum(r$final$arma[1:2])
+  Ks <- c(6L, 10L, 12L, 20L, 24L)
+  Ks <- Ks[Ks > m & Ks < length(e)]
+  do.call(rbind, lapply(Ks, function(K) {
+    b <- stats::Box.test(e, lag = K, type = "Ljung-Box", fitdf = m)
+    data.frame(Serie = paste("Serie", i), Modelo = r$nombre_elegido,
+               K = K, Q = unname(b$statistic), gl = K - m,
+               critico_5 = stats::qchisq(0.95, K - m), p_valor = b$p.value,
+               Decision = if (b$p.value < 0.05) "Rechazar H0" else "No rechazar H0")
+  }))
+}))
+if (is.null(tabla_ljung_final)) tabla_ljung_final <- data.frame(
+  Serie = character(), Modelo = character(), K = integer(), Q = numeric(),
+  gl = integer(), critico_5 = numeric(), p_valor = numeric(), Decision = character()
+)
+knitr::kable(tabla_ljung_final, digits = 4, caption = "Pruebas de Ljung–Box con grados de libertad K−(p+q).")
+```
+
+En los tres casos, los grados de libertad son $24-1=23$ y el valor crítico al 5 % es 35.1725. Los estadísticos observados fueron 26.9119, 23.4351 y 20.5869, con valores p de 0.2597, 0.4356 y 0.6063, respectivamente. Ninguno supera el valor crítico y los tres valores p son mayores que 0.05; por tanto, no rechazamos la hipótesis de ausencia de autocorrelación residual hasta el rezago 24.
+
+```{r A7-4-seis-elementos}
+elementos_ljung <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  ti <- tabla_ljung_final[tabla_ljung_final$Serie == paste("Serie", i), , drop = FALSE]
+  if (!nrow(ti)) return(data.frame(Serie = paste("Serie", i), Elemento = "Prueba no calculable", Resultado = "No hay K válido"))
+  b <- ti[nrow(ti), ]
+  data.frame(
+    Serie = paste("Serie", i),
+    Elemento = c("H0", "H1", "Estadístico y distribución", "Región de rechazo al 5 %", "Valor observado y valor p", "Decisión e interpretación"),
+    Resultado = c(
+      "ρ1 = … = ρK = 0: no hay autocorrelación residual hasta K.",
+      "Al menos una autocorrelación residual hasta K es distinta de cero.",
+      paste0("Q = ", round(b$Q, 4), "; bajo H0, Q ≈ χ²(", b$gl, ")."),
+      paste0("Rechazar H0 si Q > ", round(b$critico_5, 4), "."),
+      paste0("Q observado = ", round(b$Q, 4), "; p = ", format.pval(b$p_valor, digits = 4), "."),
+      if (b$p_valor < 0.05) "Se rechaza H0: queda autocorrelación; revisar ACF/PACF y reidentificar." else "No se rechaza H0: los residuos son compatibles con ruido blanco hasta K; no prueba que el modelo sea verdadero."
+    )
+  )
+}))
+knitr::kable(elementos_ljung, caption = "Presentación de Ljung–Box con los seis elementos exigidos.")
+```
+
+## Normalidad de los residuos
+
+La normalidad se revisa con los gráficos cuantil–cuantil y con los estadísticos de asimetría, curtosis y Jarque–Bera:
+
+$$
+JB=\frac{n}{6}\left(S^2+\frac{(K-3)^2}{4}\right)\sim\chi^2_2.
+$$
+
+La hipótesis nula establece que los residuos siguen una distribución normal. Al 5 % se rechaza cuando $JB>5.9915$. Los estadísticos Jarque–Bera fueron 2.2731, 0.9494 y 0.8773, con valores p de 0.3209, 0.6221 y 0.6449 para las series 1, 2 y 3. Ninguno alcanza el valor crítico y no rechazamos la normalidad en ninguno de los casos. Los QQ-plots siguen la recta en la parte central; las desviaciones de las colas son algo más visibles en las series 1 y 3.
+
+```{r A7-5-qq, fig.width=6, fig.height=5}
+for (i in seq_along(resultado_A6_A7$por_serie)) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) next
+  e <- as.numeric(stats::residuals(r$final)); e <- e[is.finite(e)]
+  stats::qqnorm(e, main = paste("QQ-plot residuos - Serie", i))
+  stats::qqline(e, col = "red")
+}
+```
+
+```{r A7-5-normalidad}
+tabla_normalidad <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(NULL)
+  jb <- normalidad_residuos(r$final)
+  residuos_jb <- as.numeric(stats::residuals(r$final))
+  residuos_jb <- residuos_jb[is.finite(residuos_jb)]
+  verificacion <- if (requireNamespace("tseries", quietly = TRUE)) {
+    tryCatch(tseries::jarque.bera.test(residuos_jb), error = function(e) NULL)
+  } else NULL
+  data.frame(
+    Serie = paste("Serie", i), Modelo = r$nombre_elegido,
+    n = sum(is.finite(stats::residuals(r$final))), Asimetria = jb$asimetria,
+    Curtosis = jb$curtosis, JB = jb$estadistico,
+    gl = 2, critico_5 = stats::qchisq(0.95, 2), p_valor = jb$p_valor,
+    JB_tseries = if (is.null(verificacion)) NA_real_ else unname(verificacion$statistic),
+    p_tseries = if (is.null(verificacion)) NA_real_ else verificacion$p.value,
+    Decision = if (jb$p_valor < 0.05) "Rechazar normalidad" else "No rechazar normalidad"
+  )
+}))
+if (is.null(tabla_normalidad)) tabla_normalidad <- data.frame(
+  Serie = character(), Modelo = character(), n = integer(), Asimetria = numeric(),
+  Curtosis = numeric(), JB = numeric(), gl = integer(), critico_5 = numeric(),
+  p_valor = numeric(), JB_tseries = numeric(), p_tseries = numeric(), Decision = character()
+)
+knitr::kable(tabla_normalidad, digits = 4,
+             caption = "Asimetría, curtosis y Jarque–Bera; tseries se usa solo como verificación cuando está instalado.")
+
+# Los seis elementos de la prueba para cada modelo ajustado.
+elementos_jb <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(data.frame(
+    Serie = paste("Serie", i), Elemento = "Prueba no calculable", Resultado = "Sin ajuste"
+  ))
+  jb <- r$diagnosticos[[r$nombre_elegido]]$normalidad
+  if (inherits(jb, "error")) return(data.frame(
+    Serie = paste("Serie", i), Elemento = "Prueba no calculable", Resultado = conditionMessage(jb)
+  ))
+  n_jb <- sum(is.finite(stats::residuals(r$final)))
+  decision_jb <- if (jb$p_valor < 0.05) {
+    "Se rechaza H0: revisar atípicos y colas; la normalidad no determina por sí sola el pronóstico puntual."
+  } else {
+    "No se rechaza H0: no hay evidencia suficiente contra normalidad."
+  }
+  data.frame(
+    Serie = paste("Serie", i),
+    Elemento = c("H0", "H1", "Estadístico y distribución", "Región de rechazo al 5 %",
+                 "Valor observado y valor p", "Decisión e interpretación"),
+    Resultado = c(
+      "Los residuos siguen una distribución normal.",
+      "Los residuos no siguen una distribución normal.",
+      paste0("JB = n/6 [S^2 + (K-3)^2/4] ~ chi-cuadrado(2); n = ", n_jb, "."),
+      paste0("Rechazar H0 si JB > ", round(stats::qchisq(0.95, 2), 4), "."),
+      paste0("JB observado = ", round(jb$estadistico, 4), "; p = ", format.pval(jb$p_valor, digits = 4), "."),
+      decision_jb
+    ),
+    stringsAsFactors = FALSE
+  )
+}))
+knitr::kable(elementos_jb, caption = "Prueba Jarque–Bera presentada con los seis elementos exigidos.")
+```
+
+## Sobreajuste: un AR y un MA adicional, por separado
+
+A cada MA(1) le agregamos, por separado, un término AR(1) y un término MA(2). Ninguno resultó significativo al 5 %. Los estadísticos t del AR adicional fueron -1.6809, -0.3680 y -0.2333; los del MA adicional, 1.7077, -0.5413 y -0.2812. Los valores p correspondientes superan 0.05 en las tres series, así que el sobreajuste no aporta razones para ampliar los modelos.
+
+```{r A7-6-sobreajuste}
+tabla_sobreajuste <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(NULL)
+  sobre <- sobreajuste_extendido(series_W[[i]], r$final, constante = r$constante)
+  cbind(Serie = paste("Serie", i), Modelo_base = r$nombre_elegido, sobre, row.names = NULL)
+}))
+if (is.null(tabla_sobreajuste)) tabla_sobreajuste <- data.frame(
+  Serie = character(), Modelo_base = character(), ampliacion = character(),
+  estimacion = numeric(), error_estandar = numeric(), t = numeric(),
+  p_valor = numeric(), critico = numeric(), significativo = logical(),
+  decision = character(), estado = character()
+)
+knitr::kable(tabla_sobreajuste, digits = 4, caption = "Sobreajuste AR y MA, estimados por separado.")
+```
+
+### Resumen integrado de validación
+
+```{r A7-resumen-validacion}
+extra_t <- function(tabla, nombre) {
+  if (inherits(tabla, "error") || is.null(tabla) || !nrow(tabla)) return(NA_real_)
+  valores <- tabla$t[tabla$ampliacion == nombre]
+  if (!length(valores)) NA_real_ else valores[1]
+}
+
+tabla_validacion_final <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  if (is.null(r$final)) return(data.frame(
+    Serie = paste("Serie", i), Modelo = "Sin ajuste", raiz_AR_min = NA_real_,
+    raiz_MA_min = NA_real_, estacionario = NA, invertible = NA,
+    p_t_ultimo_min = NA_real_, K_LB = NA_integer_, p_LB = NA_real_,
+    JB = NA_real_, p_JB = NA_real_, t_AR_extra = NA_real_,
+    t_MA_extra = NA_real_, decision = "Sin ajuste"
+  ))
+  dg <- r$diagnosticos[[r$nombre_elegido]]
+  so <- dg$sobreajuste
+  data.frame(
+    Serie = paste("Serie", i), Modelo = r$nombre_elegido,
+    raiz_AR_min = if (length(dg$raices$modulos_ar)) min(dg$raices$modulos_ar) else NA_real_,
+    raiz_MA_min = if (length(dg$raices$modulos_ma)) min(dg$raices$modulos_ma) else NA_real_,
+    estacionario = dg$raices$estacionario, invertible = dg$raices$invertible,
+    p_t_ultimo_min = if (nrow(dg$prueba_t)) min(dg$prueba_t$p_valor) else NA_real_,
+    K_LB = dg$K, p_LB = if (inherits(dg$ljung_box, "error")) NA_real_ else dg$ljung_box$p_valor,
+    JB = if (inherits(dg$normalidad, "error")) NA_real_ else dg$normalidad$estadistico,
+    p_JB = if (inherits(dg$normalidad, "error")) NA_real_ else dg$normalidad$p_valor,
+    t_AR_extra = extra_t(so, paste0("ar", r$final$arma[1] + 1L)),
+    t_MA_extra = extra_t(so, paste0("ma", r$final$arma[2] + 1L)),
+    decision = if (r$provisional) "Provisional: revisar chequeos" else "Supera los chequeos estructurales"
+  )
+}))
+knitr::kable(tabla_validacion_final, digits = 4,
+             caption = "Resumen de raíces, significancia, Ljung–Box, Jarque–Bera y sobreajuste.")
+```
+
+## Ciclo completo de identificación, estimación y validación
+
+La tabla reúne las decisiones de todo el análisis. Las tres series se trabajaron con una diferencia y terminaron en un modelo ARIMA(0,1,1). Las raíces MA quedaron fuera del círculo unitario, el coeficiente MA(1) fue significativo, Ljung–Box no detectó autocorrelación residual y Jarque–Bera no rechazó normalidad. Las ampliaciones AR(1) y MA(2) tampoco aportaron coeficientes significativos. Con esta evidencia, no encontramos una razón estadística para aumentar el orden de los modelos seleccionados.
+
+```{r A7-7-ciclo}
+valor_G_perfil <- function(perfil, lambda) {
+  if (is.null(perfil) || is.null(perfil$tabla)) return(NA_real_)
+  ll <- stats::approx(perfil$tabla$lambda, perfil$tabla$log_verosimilitud,
+                      xout = lambda, rule = 1)$y
+  if (!is.finite(ll)) return(NA_real_)
+  2 * (max(perfil$tabla$log_verosimilitud, na.rm = TRUE) - ll)
+}
+
+resumen_rezagos_significativos <- function(i, parte = c("acf", "pacf")) {
+  parte <- match.arg(parte)
+  tb <- resultados_identificacion[[i]]$resumen[[parte]]
+  columna <- if (parte == "acf") "ACF" else "PACF"
+  rez <- tb$rezago[tb$significativo]
+  if (!length(rez)) return("Ninguno")
+  paste(rez, collapse = ", ")
+}
+
+resumen_adf_serie <- function(i) {
+  d <- resultados_adf[[i]]$d
+  j <- if (is.na(d)) NA_integer_ else d + 1L
+  etapas <- resultados_adf[[i]]$etapas
+  if (is.na(j) || length(etapas) < j || is.null(etapas[[j]])) return("ADF no concluyente")
+  paste0("τ=", round(etapas[[j]]$estadistico, 3),
+         "; crítico 5%=", round(etapas[[j]]$critico_5, 3),
+         "; d=", d)
+}
+
+lambda_info <- function(i) {
+  if (i == 1) return(c(hat = NA_real_, elegido = 1, G1 = NA_real_, G0 = NA_real_))
+  perfil <- if (i == 2) perfil_s2 else perfil_s3
+  elegido <- if (i == 2) lambda_s2_elegido else lambda_s3_elegido
+  c(hat = perfil$lambda_hat, elegido = elegido,
+    G1 = valor_G_perfil(perfil, 1), G0 = valor_G_perfil(perfil, 0))
+}
+
+tabla_ciclo <- do.call(rbind, lapply(seq_along(resultado_A6_A7$por_serie), function(i) {
+  r <- resultado_A6_A7$por_serie[[i]]
+  li <- lambda_info(i)
+  d <- resultados_adf[[i]]$d
+  ttheta <- if (is.na(d) || d == 0 || is.null(resultados_theta[[i]])) NA_real_ else resultados_theta[[i]]$estadistico
+  if (is.null(r$final)) {
+    return(data.frame(
+      Serie = paste("Serie", i), n_W = length(series_W[[i]]), h = "No definido en A1-A5",
+      Lambda_hat = li["hat"], Lambda_elegido = li["elegido"], G_1 = li["G1"], G_0 = li["G0"],
+      ADF = resumen_adf_serie(i),
+      ACF_sig = resumen_rezagos_significativos(i, "acf"),
+      PACF_sig = resumen_rezagos_significativos(i, "pacf"),
+      Candidatos = paste(names(r$candidatos), collapse = "; "),
+      t_theta0 = ttheta, Modelo = "Sin modelo estimado", sigma2 = NA_real_,
+      Raices = "No disponible", p_LB = NA_real_, p_JB = NA_real_,
+      p_t_ultimo = NA_real_, Sobreajuste = "No disponible", Decision = "Revisar estimación"
+    ))
+  }
+  dg <- r$diagnosticos[[r$nombre_elegido]]
+  lb <- dg$ljung_box; jb <- dg$normalidad
+  pt <- if (nrow(dg$prueba_t)) min(dg$prueba_t$p_valor) else NA_real_
+  so <- dg$sobreajuste
+  texto_so <- if (inherits(so, "error")) "No calculable" else
+    paste(so$ampliacion, ifelse(so$significativo, "significativo", "no significativo"), collapse = "; ")
+  ra <- if (dg$raices$cumple) "Estacionario e invertible" else "Revisar raíces"
+  co <- paste(names(stats::coef(r$final)), round(stats::coef(r$final), 4), collapse = "; ")
+  data.frame(
+    Serie = paste("Serie", i), n_W = length(series_W[[i]]), h = "No definido en A1-A5",
+    Lambda_hat = li["hat"], Lambda_elegido = li["elegido"], G_1 = li["G1"], G_0 = li["G0"],
+    ADF = resumen_adf_serie(i),
+    ACF_sig = resumen_rezagos_significativos(i, "acf"),
+    PACF_sig = resumen_rezagos_significativos(i, "pacf"),
+    Candidatos = paste(names(r$candidatos), collapse = "; "),
+    t_theta0 = ttheta, Modelo = paste0(r$nombre_elegido, " [", co, "]"),
+    sigma2 = r$final$sigma2, Raices = ra,
+    p_LB = if (inherits(lb, "error")) NA_real_ else lb$p_valor,
+    p_JB = if (inherits(jb, "error")) NA_real_ else jb$p_valor,
+    p_t_ultimo = pt, Sobreajuste = texto_so,
+    Decision = if (r$provisional) "Provisional: no superó todos los chequeos" else "Seleccionado entre modelos que superaron los chequeos"
+  )
+}))
+knitr::kable(tabla_ciclo, digits = 4,
+             caption = "Ciclo completo: escala, integración, identificación, estimación y validación.")
+```
+
+La validación respalda los tres modelos ARIMA(0,1,1). Sus raíces MA están fuera del círculo unitario, los coeficientes MA(1) son significativos, Ljung–Box no encuentra autocorrelación residual conjunta y Jarque–Bera no rechaza la normalidad. Tampoco hubo evidencia a favor de agregar un término AR o MA.
