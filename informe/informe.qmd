@@ -79,6 +79,8 @@ ruta_figura <- function(nombre) {
 }
 ```
 
+
+
 # Introducción
 
 En este informe analizamos las tres series simuladas asignadas al equipo ST5NEW en la asignatura Series de Tiempo de la Universidad Nacional de Colombia, sede Medellín.
